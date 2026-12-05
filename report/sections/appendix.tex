@@ -1,0 +1,67 @@
+% --- Appendix ---
+\section{Build and Run}
+\label{app:commands}
+The simulator is built and tested on Linux, macOS or WSL (the Linux environment of Windows). The test file also contains the checks of the next checkpoint, so the total is larger than the 36 checks of Checkpoint~1:
+
+\begin{lstlisting}
+$ cd ossim
+$ make
+$ make test
+45 passed, 0 skipped (not implemented yet), 0 failed
+\end{lstlisting}
+
+Some examples of Section~\ref{sec:validation}:
+\begin{lstlisting}
+$ ./ossim workloads/srtf_textbook.txt --sched srtf --no-paging --gantt
+$ ./ossim workloads/arrivals.txt --sched mlfq --quantum 2 --no-paging --gantt
+$ ./ossim workloads/deadlock_multi.txt --deadlock-every 1 --max-ticks 10 --no-paging
+\end{lstlisting}
+
+The comparison of Section~\ref{sec:experiments} is run from \texttt{ossim/}. The script writes its CSV files to \texttt{report/data/}, and the plots are drawn from these files when the report is compiled:
+\begin{lstlisting}
+$ sh experiments/exp1_io.sh
+\end{lstlisting}
+
+One run of the comparison, for $P=50$ and one seed:
+\begin{lstlisting}
+$ ./wlgen --procs 10 --gap 3 --bursts 4 --cpu 6 --io-len 6 --disk 50 --io 50 --seed 1 > w.txt
+$ ./ossim w.txt --sched srtf --quantum 4 --no-paging
+\end{lstlisting}
+
+\section{Hand-Computed Gantt Charts}
+\label{app:gantt}
+These are the Gantt charts of \texttt{arrivals.txt} for the six schedulers, run with \texttt{--no-paging}. Each interval \texttt{a-b} means that the process used the CPU from tick $a$ until just before tick $b$. P1 to P6 are the jobs J1 to J6.
+
+\begin{lstlisting}
+FCFS:
+P1 0-7 | P2 7-16 | P3 16-19 | P4 19-21 | P5 21-26 |
+P1 26-30 | P6 30-36 | P3 36-39
+
+RR (q=2):
+P1 0-2 | P2 2-4 | P1 4-6 | P3 6-8 | P2 8-10 |
+P4 10-12 | P1 12-14 | P5 14-16 | P3 16-17 |
+P2 17-19 | P6 19-21 | P1 21-22 | P5 22-24 |
+P2 24-26 | P6 26-28 | P3 28-30 | P5 30-31 |
+P1 31-33 | P2 33-34 | P6 34-36 | P3 36-37 | P1 37-39
+
+SJF:
+P1 0-7 | P4 7-9 | P3 9-12 | P1 12-16 | P5 16-21 |
+P3 21-24 | P6 24-30 | P2 30-39
+
+SRTF:
+P1 0-7 | P4 7-9 | P3 9-12 | P1 12-16 | P5 16-17 |
+P3 17-20 | P5 20-24 | P6 24-30 | P2 30-39
+
+PRIO (q=2):
+P1 0-2 | P2 2-11 | P1 11-12 | P6 12-18 | P4 18-20 |
+P1 20-24 | P3 24-26 | P5 26-27 | P1 27-31 |
+P3 31-32 | P5 32-36 | idle 36-37 | P3 37-40
+
+MLFQ (q=2, boost after tick 19):
+P1 0-2 | P2 2-4 | P3 4-6 | P4 6-8 | P5 8-10 |
+P1 10-12 | P6 12-14 | P2 14-18 | P3 18-19 |
+P5 19-22 | P1 22-24 | P6 24-26 | P2 26-28 |
+P3 28-31 | P1 31-32 | P6 32-34 | P2 34-35 | P1 35-39
+\end{lstlisting}
+
+As an example of how the averages come from a chart, the FCFS waiting times are: J1 waits from 10 (end of its I/O) to 26, that is 16 ticks; J2 waits 5; J3 waits 12 before its first burst and 12 after its I/O, 24 in total; J4 waits 13; J5 waits 13; and J6 waits 18. The sum is 89, so the average is $89/6 = 14.83$, as in Table~\ref{tab:arrivals}.

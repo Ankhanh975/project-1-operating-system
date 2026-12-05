@@ -1,0 +1,80 @@
+% --- II. Background ---
+% Conceptos que el resto del reporte usa. Cada término nuevo va en negritas
+% la primera vez que aparece, con una explicación corta.
+\section{Background}
+\label{sec:background}
+This section explains the main concepts of Checkpoint~1 in simple terms. All of them come from the course textbook~\cite{silberschatz}.
+
+\subsection{Processes and Their States}
+A \textbf{process} is a program in execution. The OS keeps the information of each process in a \textbf{process control block (PCB)}: its identifier (\emph{pid}), its state, its priority and some counters, such as the time it has used the CPU.
+
+A process is always in one of five \textbf{states} (Fig.~\ref{fig:states}):
+\begin{itemize}
+    \item \textbf{New}: the process is being created.
+    \item \textbf{Ready}: the process can run and waits for the CPU in the \textbf{ready queue}.
+    \item \textbf{Running}: the process is using the CPU. With one CPU, only one process can be running.
+    \item \textbf{Waiting} (or blocked): the process waits for something, for example the end of an I/O operation or a resource that another process holds.
+    \item \textbf{Terminated}: the process has finished.
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[
+        state/.style={draw, rounded corners, minimum width=1.55cm, minimum height=0.65cm, font=\footnotesize},
+        edge/.style={-{Stealth}, thick},
+        lbl/.style={font=\scriptsize, align=center},
+        node distance=0.75cm and 0.95cm,
+    ]
+        \node[state] (new)  {New};
+        \node[state, right=of new]  (ready) {Ready};
+        \node[state, right=of ready] (run)  {Running};
+        \coordinate (mid) at ($(ready)!0.5!(run)$);
+        \node[state, below=1.4cm of mid] (wait) {Waiting};
+        \node[state, above=of run] (term) {Terminated};
+        \draw[edge] (new) -- node[lbl, above] {arrival} (ready);
+        \draw[edge] (ready.north east) to[bend left=25] node[lbl, above] {dispatch} (run.north west);
+        \draw[edge] (run.south west) to[bend left=25] node[lbl, below] {preempted} (ready.south east);
+        \draw[edge] (run) -- node[lbl, right] {exit} (term);
+        \draw[edge] (run.south) to[bend left=20] node[lbl, right] {I/O, wait,\\ acquire} (wait.east);
+        \draw[edge] (wait.west) to[bend left=20] node[lbl, left] {I/O done,\\ signal, release} (ready.south);
+    \end{tikzpicture}
+    \caption{The five states of a process and the events that move a process from one state to another.}
+    \label{fig:states}
+\end{figure}
+
+The life of a process is a sequence of \textbf{CPU bursts} (periods of computing) and \textbf{I/O bursts} (periods of waiting for a device). A process with long CPU bursts is \emph{CPU-bound}; a process with many short bursts and a lot of I/O is \emph{I/O-bound}.
+
+\subsection{CPU Scheduling}
+The \textbf{CPU scheduler} chooses which ready process runs next. When the CPU changes from one process to another, the OS makes a \textbf{context switch}: it saves the state of the old process and loads the state of the new one. A context switch is pure overhead, because no useful work is done during it.
+
+A scheduler is \textbf{preemptive} if it can take the CPU away from a running process before its burst ends, for example when a more important process arrives. A \textbf{non-preemptive} scheduler lets the process run until it finishes its burst or blocks. Some preemptive schedulers give each process a \textbf{time quantum} $q$, a maximum number of ticks that it can run before another process gets a turn.
+
+The six schedulers of \ossim{} are:
+\begin{itemize}
+    \item \textbf{FCFS} (First-Come, First-Served): processes run in the order they become ready. It is non-preemptive.
+    \item \textbf{RR} (Round Robin): like FCFS, but each process runs for at most one quantum and then goes to the end of the queue.
+    \item \textbf{SJF} (Shortest Job First): the process with the shortest next CPU burst runs first. It is non-preemptive.
+    \item \textbf{SRTF} (Shortest Remaining Time First): the preemptive version of SJF. If a new process has less work left than the running one, it takes the CPU.
+    \item \textbf{PRIO} (Priority): the process with the highest priority runs first. In \ossim, a smaller number means a higher priority.
+    \item \textbf{MLFQ} (Multilevel Feedback Queue): several queues with different priorities. A process that uses its whole quantum moves to a lower queue, so long CPU-bound processes go down and short interactive processes stay at the top.
+\end{itemize}
+
+Some schedulers can cause \textbf{starvation}: a process waits for a very long time, or forever, because other processes are always chosen first. For example, under PRIO a process with a low priority may never run if processes with a high priority keep arriving. A common solution is \textbf{aging}, which slowly raises the priority of a process that waits for a long time. MLFQ uses a similar idea, the \emph{priority boost}, explained in Section~\ref{sec:design}.
+
+To compare schedulers, we use these \textbf{metrics} for each process. Lower values are better for all of them.
+\begin{itemize}
+    \item \textbf{Turnaround time}: time from arrival to termination.
+    \item \textbf{Waiting time}: total time spent in the ready queue.
+    \item \textbf{Response time}: time from arrival until the process runs for the first time. It matters for interactive programs.
+\end{itemize}
+For the whole system, we also count the number of context switches. A \textbf{Gantt chart} is a timeline that shows which process used the CPU in each interval. It is the usual way to solve a scheduling example by hand.
+
+\subsection{Synchronization and Deadlock}
+When processes share data or devices, they must coordinate. A \textbf{semaphore} is an integer counter with a list of waiting processes and two operations. \texttt{wait} decreases the counter if it is greater than zero; if it is zero, the process blocks and joins the list. \texttt{signal} wakes up the first process in the list or, if nobody is waiting, increases the counter. A semaphore with initial value 1 works as a \textbf{lock}: only one process at a time can be inside the protected part of the code.
+
+A \textbf{resource} is something that processes request and release, such as a printer. A resource can have several identical \textbf{instances}; for example, a system may have two printers of the same type. A \textbf{deadlock} happens when a group of processes wait for each other forever. For example, process A holds resource R1 and waits for R2, while process B holds R2 and waits for R1. Neither of them can continue. A deadlock can only happen when four conditions are true at the same time~\cite[Sec.~8.3]{silberschatz}: \emph{mutual exclusion} (a resource is used by one process at a time), \emph{hold and wait} (a process holds resources while it waits for more), \emph{no preemption} (a resource cannot be taken away), and \emph{circular wait} (each process waits for the next one in a circle).
+
+\textbf{Deadlock detection} is an algorithm that looks at who holds what and who waits for what, and finds the processes that can never continue. When every resource has one instance, a cycle in a graph of who waits for whom is enough to show a deadlock. With several instances, a cycle is not enough, and the OS needs the algorithm described in Section~\ref{sec:design}.
+
+\subsection{Tick-Driven Simulation}
+\ossim{} is a \textbf{tick-driven} simulator. Time is divided into small, equal steps called \textbf{ticks}, and the simulator updates the whole system once per tick. An event that will happen in the future, like the end of an I/O operation, is stored with its time and handled when the clock reaches it. Because the simulator has no real randomness, the same input always gives the same output. We call this property \textbf{determinism}, and it is what makes hand-computed tests possible.

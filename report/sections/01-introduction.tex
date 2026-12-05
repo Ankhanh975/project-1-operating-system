@@ -1,0 +1,34 @@
+% --- I. Introduction ---
+\section{Introduction}
+An operating system (OS) has many jobs. Two of the most important ones are deciding which program uses the processor, and making sure that programs that share resources do not block each other forever. In the labs of this course, we studied these topics one at a time with small, separate programs. In a real system, however, they work together~\cite{brief}. For example:
+\begin{itemize}
+    \item When a program starts an input/output (I/O) operation, it stops using the processor, and the scheduler must choose another program.
+    \item When the I/O operation ends, the program becomes ready again and competes with the others for the processor.
+    \item When a program waits for a resource that another program holds, the scheduler cannot choose it until the resource is free. If two programs wait for each other, they can wait forever.
+\end{itemize}
+
+\subsection{Goal of the Project}
+The goal of the project is to build one simulator, called \ossim, in which these mechanisms run together, and then to use it as a tool for experiments. A \emph{simulator} is a program that imitates the behavior of another system. \ossim{} does not run real programs. Instead, it reads a text file (a \emph{workload}) that describes a set of imaginary processes: when they arrive, how long they use the CPU, when they do I/O, and which resources they take. Then it simulates what an OS would do with them and measures the result. The command line selects the policy to use, so the same workload can be run with different schedulers and the results can be compared fairly.
+
+\subsection{Scope of Checkpoint 1}
+The course gave a starting version of \ossim{} (the \emph{scaffold}). It already had the main loop of the simulator, the code for semaphores and resources, and two simple schedulers: FCFS and Round Robin. Checkpoint~1 covers processes, CPU scheduling and synchronization. Our team completed it by adding four CPU schedulers (SJF, SRTF, Priority and MLFQ) and a deadlock detection algorithm.
+
+In total, this report studies \textbf{seven algorithms}:
+\begin{enumerate}
+    \item FCFS (First-Come, First-Served)
+    \item RR (Round Robin)
+    \item SJF (Shortest Job First)
+    \item SRTF (Shortest Remaining Time First)
+    \item PRIO (preemptive Priority)
+    \item MLFQ (Multilevel Feedback Queue)
+    \item Multi-instance deadlock detection
+\end{enumerate}
+For every algorithm, we first solved an example by hand and then checked that the simulator gives exactly the same answer. After that, we used the simulator to compare the six schedulers on many random workloads.
+
+\subsection{Structure of this Report}
+Section~\ref{sec:background} explains the OS concepts that the rest of the report uses. Section~\ref{sec:design} describes how the simulator and the seven algorithms are built. Section~\ref{sec:validation} shows how we checked them against hand-computed examples. Section~\ref{sec:experiments} compares the six schedulers, and Section~\ref{sec:conclusion} summarizes the results.
+
+All the code, the tests and the workloads are available in the team repository~\cite{repo}:
+\begin{center}
+    \url{https://github.com/Ankhanh975/project-1-operating-system}
+\end{center}

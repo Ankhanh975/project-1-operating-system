@@ -1,0 +1,139 @@
+\documentclass[conference]{IEEEtran}
+
+% --- Paquetes ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage{microtype}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{float}        % permite [H] para fijar figuras
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{booktabs}     % tablas: \toprule, \midrule, \bottomrule
+\usepackage{pgfplots}     % gráficas dibujadas desde los CSV de data/
+\pgfplotsset{compat=1.17}
+\usetikzlibrary{positioning, arrows.meta, calc}   % diagrama de estados
+\usepackage{hyperref}
+
+% --- Estilo común de las gráficas ---
+% Los CSV de data/ los generan los scripts de ossim/experiments/. Si se
+% vuelven a correr, las gráficas se actualizan solas al compilar.
+\pgfplotsset{
+    expplot/.style={
+        width=\columnwidth,
+        height=0.62\columnwidth,
+        grid=major,
+        grid style={gray!25},
+        tick label style={font=\footnotesize},
+        label style={font=\footnotesize},
+        legend style={font=\scriptsize, draw=none, fill=none},
+        legend cell align=left,
+        mark size=1.6pt,
+        line width=0.8pt,
+    },
+}
+
+\graphicspath{{./}{figures/}}
+
+% --- Hipervínculos ---
+\hypersetup{
+    colorlinks=true,
+    linkcolor=black,
+    urlcolor=blue!70!black,
+    citecolor=black
+}
+
+% --- Estilo de terminal / código ---
+\definecolor{codebg}{rgb}{0.96,0.96,0.96}
+\definecolor{codegray}{rgb}{0.45,0.45,0.45}
+\definecolor{codegreen}{rgb}{0.10,0.45,0.20}
+\definecolor{codeblue}{rgb}{0.10,0.25,0.65}
+
+\lstdefinestyle{bashstyle}{
+    language=bash,
+    backgroundcolor=\color{codebg},
+    basicstyle=\ttfamily\footnotesize,
+    keywordstyle=\color{codeblue},
+    commentstyle=\color{codegreen},
+    breaklines=true,
+    breakatwhitespace=false,
+    columns=fullflexible,
+    keepspaces=true,
+    numbers=none,
+    showspaces=false,
+    showstringspaces=false,
+    frame=single,
+    rulecolor=\color{codegray},
+    xleftmargin=2pt,
+    xrightmargin=2pt,
+    aboveskip=6pt,
+    belowskip=6pt
+}
+\lstset{style=bashstyle}
+
+% --- Nombre del simulador ---
+\newcommand{\ossim}{\texttt{ossim}}
+
+\begin{document}
+
+% --- Título y autores ---
+\title{COMP2040: Operating Systems \\ Group Project, Checkpoint 1: \\ CPU Scheduling and Deadlock Detection in \ossim}
+
+% El nombre del tercer integrante usa acentos vietnamitas: \d{a} = ạ, \'{a} = á.
+\author{
+    \IEEEauthorblockN{Daniela Méndez Ramírez}
+    \IEEEauthorblockA{\textit{College of Engineering and Computer Science} \\
+    \textit{VinUniversity}, Hanoi, Vietnam \\
+    Student ID: VU2614027}
+    \and
+    \IEEEauthorblockN{Nguyen Huy An Khanh}
+    \IEEEauthorblockA{\textit{College of Engineering and Computer Science} \\
+    \textit{VinUniversity}, Hanoi, Vietnam \\
+    Student ID: V202401646}
+    \and
+    \IEEEauthorblockN{Ph\d{a}m Duy Ph\'{a}t}
+    \IEEEauthorblockA{\textit{College of Engineering and Computer Science} \\
+    \textit{VinUniversity}, Hanoi, Vietnam}
+}
+
+\maketitle
+
+% --- Abstract ---
+\begin{abstract}
+An operating system must decide which process uses the CPU and must also detect when a group of processes is blocked forever. This report presents Checkpoint~1 of our group project: \ossim, a kernel simulator written in C that moves forward one clock tick at a time. We focus on seven algorithms: six CPU schedulers (FCFS, Round Robin, SJF, SRTF, Priority and a three-level MLFQ) and the multi-instance deadlock detection algorithm. For each algorithm, we solve examples by hand and check that the simulator gives exactly the same Gantt chart and the same metrics; all automatic tests pass. Finally, we compare the six schedulers on random workloads with different amounts of I/O. SJF and SRTF give the lowest waiting time, while Round Robin and MLFQ give the lowest response time, so no scheduler is the best for every goal.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Operating Systems, CPU Scheduling, Round Robin, Shortest Job First, Multilevel Feedback Queue, Deadlock Detection, Simulation.
+\end{IEEEkeywords}
+
+% --- Secciones ---
+% Un archivo por sección, para que cada miembro pueda editar el suyo sin
+% conflictos en git.
+\input{sections/01-introduction}
+\input{sections/02-background}
+\input{sections/03-design}
+\input{sections/04-validation}
+\input{sections/05-experiments}
+\input{sections/06-conclusion}
+\input{sections/07-contributions}
+
+% --- References ---
+\begin{thebibliography}{00}
+\bibitem{silberschatz} A. Silberschatz, P. B. Galvin, and G. Gagne, \textit{Operating System Concepts}, 10th ed. Hoboken, NJ, USA: Wiley, 2018.
+\bibitem{brief} College of Engineering and Computer Science, VinUniversity, ``COMP2040 Operating Systems -- Group Project and Suggested Themes,'' Fall 2026.
+\bibitem{repo} N. H. A. Khanh, D. Méndez Ramírez, and P. D. Ph\'{a}t, ``project-1-operating-system: the \texttt{ossim} kernel simulator,'' GitHub repository, 2026. [Online]. Available: \url{https://github.com/Ankhanh975/project-1-operating-system}
+\bibitem{claude} Anthropic, ``Claude,'' large language model. Accessed: Nov. 2026. [Online]. Available: \url{https://claude.ai}
+\end{thebibliography}
+
+% ==========================================
+% APPENDIX
+% ==========================================
+\clearpage
+\appendix
+\input{sections/appendix}
+
+\end{document}

@@ -1,0 +1,67 @@
+% --- V. Comparison of the Six Schedulers ---
+% Las gráficas leen data/exp1_*.csv, generados por ossim/experiments/exp1_io.sh.
+\section{Comparison of the Six Schedulers}
+\label{sec:experiments}
+The hand-computed cases show that each scheduler is correct, but they use only a few processes. In this section, we use the simulator as an instrument to compare the six schedulers on many larger workloads. The experiment has a question, a method, two plots and a discussion.
+
+\textbf{Question.} How do the waiting time and the response time of the six schedulers change when processes do more I/O?
+
+\textbf{Method.} Writing many workloads by hand would be slow, so we use a small generator, \texttt{wlgen}, which writes random workloads in the format of \ossim. A random generator produces numbers from a starting value, the \textbf{seed}; \texttt{wlgen} uses its own formula instead of the C function \texttt{rand()}, so the same seed always gives the same workload on every computer. Each workload has 10 processes with 4 CPU bursts of 6 ticks on average, arriving every 3 ticks on average. The \textbf{I/O intensity} $P$ is the percentage of gaps between two bursts in which the process blocks for I/O; half of these blocks are generic I/O of 6 ticks on average, and the other half are requests to the simulated disk. $P$ takes the values 0, 25, 50, 75 and 100: with $P=0$ all processes are CPU-bound, and with $P=100$ they block after every burst. For each value of $P$, we generate 10 workloads with seeds 1 to 10, so that the result does not depend on one lucky or unlucky workload, and every point in the plots is the average over the ten seeds. Every scheduler runs every workload with $q = 4$ and \texttt{--no-paging}, so only the CPU scheduler changes between runs. The script is \texttt{ossim/experiments/exp1\_io.sh} (Appendix~\ref{app:commands}).
+
+\textbf{Results.} Fig.~\ref{fig:exp1_wait} shows the average waiting time and Fig.~\ref{fig:exp1_resp} the average response time.
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}
+    \begin{axis}[expplot,
+        xlabel={I/O intensity $P$ (\%)},
+        ylabel={Avg. waiting time (ticks)},
+        xtick={0,25,50,75,100},
+        legend columns=3,
+        legend style={at={(0.5,1.03)}, anchor=south},
+    ]
+        \addplot[blue,   mark=*]        table[x=io, y=fcfs, col sep=comma] {data/exp1_waiting.csv};
+        \addplot[red,    mark=square*]  table[x=io, y=rr,   col sep=comma] {data/exp1_waiting.csv};
+        \addplot[green!50!black, mark=triangle*] table[x=io, y=sjf,  col sep=comma] {data/exp1_waiting.csv};
+        \addplot[orange, mark=diamond*] table[x=io, y=srtf, col sep=comma] {data/exp1_waiting.csv};
+        \addplot[violet, mark=pentagon*] table[x=io, y=prio, col sep=comma] {data/exp1_waiting.csv};
+        \addplot[gray,   mark=o]        table[x=io, y=mlfq, col sep=comma] {data/exp1_waiting.csv};
+        \legend{FCFS, RR, SJF, SRTF, PRIO, MLFQ}
+    \end{axis}
+    \end{tikzpicture}
+    \caption{Average waiting time of the six schedulers as I/O intensity grows.}
+    \label{fig:exp1_wait}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}
+    \begin{axis}[expplot,
+        xlabel={I/O intensity $P$ (\%)},
+        ylabel={Avg. response time (ticks)},
+        xtick={0,25,50,75,100},
+        legend columns=3,
+        legend style={at={(0.5,1.03)}, anchor=south},
+    ]
+        \addplot[blue,   mark=*]        table[x=io, y=fcfs, col sep=comma] {data/exp1_response.csv};
+        \addplot[red,    mark=square*]  table[x=io, y=rr,   col sep=comma] {data/exp1_response.csv};
+        \addplot[green!50!black, mark=triangle*] table[x=io, y=sjf,  col sep=comma] {data/exp1_response.csv};
+        \addplot[orange, mark=diamond*] table[x=io, y=srtf, col sep=comma] {data/exp1_response.csv};
+        \addplot[violet, mark=pentagon*] table[x=io, y=prio, col sep=comma] {data/exp1_response.csv};
+        \addplot[gray,   mark=o]        table[x=io, y=mlfq, col sep=comma] {data/exp1_response.csv};
+        \legend{FCFS, RR, SJF, SRTF, PRIO, MLFQ}
+    \end{axis}
+    \end{tikzpicture}
+    \caption{Average response time of the six schedulers as I/O intensity grows.}
+    \label{fig:exp1_resp}
+\end{figure}
+
+\textbf{Discussion.} The results show a clear trade-off between waiting time and response time:
+\begin{itemize}
+    \item \textbf{Waiting time.} SJF and SRTF have the lowest waiting time at every level of I/O (about 86 to 110 ticks), as the theory predicts~\cite[Sec.~5.3.2]{silberschatz}. RR and MLFQ have the highest (about 145 to 160 ticks), because time slicing keeps every process in the ready queue for longer before it finishes.
+    \item \textbf{FCFS and I/O.} The waiting time of FCFS grows from 93 to 148 ticks as $P$ grows. Every time a process comes back from I/O, it joins the end of the queue and may wait behind a long burst again. This is the convoy effect.
+    \item \textbf{Response time.} RR and MLFQ have the lowest response time (about 9 to 16 ticks), because a new process gets the CPU after at most a few quanta. With little I/O, FCFS and SJF have the highest response time (93 and 86 ticks at $P=0$). With a lot of I/O, PRIO has the highest (42 ticks at $P=100$), because a process with a low priority can wait a long time for its first turn.
+    \item \textbf{Effect of I/O on FCFS response.} The response time of FCFS falls from 93 to 21 ticks as $P$ grows. With more I/O, the running process blocks sooner and frees the CPU, so new processes start earlier.
+\end{itemize}
+In summary, no scheduler is best for both metrics. SJF and SRTF are best when the goal is to finish work quickly (batch work), and RR and MLFQ are best for interactive work, where a fast first answer matters more. MLFQ gets a response time as low as RR (even slightly lower) without any knowledge of burst lengths, which is why real systems use ideas from MLFQ.
+
