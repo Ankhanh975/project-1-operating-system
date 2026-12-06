@@ -114,7 +114,12 @@ done
 # --- checkpoint 2 ----------------------------------------------------------
 check "Paging: LRU, 3 frames -> 12 faults (textbook Sec. 10.4.4)" \
       "$BIN workloads/paging_p1.txt --frames 3 --replace lru" "page_faults=12"
-# TODO: a Clock case you computed by hand (the textbook has none, make one).
+check "Paging: Clock, 3 frames -> 6 faults (hand-computed second-chance case)" \
+      "$BIN workloads/paging_clock.txt --frames 3 --replace clock" "page_faults=6"
+check "Paging: Clock hand case, FIFO comparison -> 5 faults" \
+      "$BIN workloads/paging_clock.txt --frames 3 --replace fifo" "page_faults=5"
+check "Paging: Clock hand case, LRU comparison -> 7 faults" \
+      "$BIN workloads/paging_clock.txt --frames 3 --replace lru" "page_faults=7"
 
 check "Disk: SSTF, head 53 -> 236" \
       "$BIN workloads/disk_textbook.txt --no-paging --head 53 --disk sstf" "head_movement=236"
@@ -127,12 +132,50 @@ check "Disk: C-LOOK moving up, head 53 -> 322" \
 check "Two striped disks serve independent requests in parallel" \
       "$BIN workloads/striping_two_disks.txt --no-paging --cylinders 2 --disks 2 --seek-cost 0 --transfer-cost 3" \
       "ticks=5 finished=2/2"
+check_contains "Two-way striping maps cylinder 0 to disk 0" \
+      "$BIN workloads/striping_two_disks.txt --no-paging --cylinders 2 --disks 2 --seek-cost 0 --transfer-cost 3" \
+      "disk0_requests=1"
+check_contains "Two-way striping maps cylinder 1 to disk 1" \
+      "$BIN workloads/striping_two_disks.txt --no-paging --cylinders 2 --disks 2 --seek-cost 0 --transfer-cost 3" \
+      "disk1_requests=1"
 check "Three-way striping maps requests to three independent disks" \
       "$BIN workloads/striping_three_disks.txt --no-paging --cylinders 3 --disks 3 --seek-cost 0 --transfer-cost 3" \
       "ticks=6 finished=3/3"
+check_contains "Three-way striping uses all three disks" \
+      "$BIN workloads/striping_three_disks.txt --no-paging --cylinders 3 --disks 3 --seek-cost 0 --transfer-cost 3" \
+      "disk0_requests=1 disk0_movement=0 disk0_head=0"
+check_contains "Three-way striping maps the second request to disk 1" \
+      "$BIN workloads/striping_three_disks.txt --no-paging --cylinders 3 --disks 3 --seek-cost 0 --transfer-cost 3" \
+      "disk1_requests=1 disk1_movement=0 disk1_head=0"
+check_contains "Three-way striping maps the third request to disk 2" \
+      "$BIN workloads/striping_three_disks.txt --no-paging --cylinders 3 --disks 3 --seek-cost 0 --transfer-cost 3" \
+      "disk2_requests=1 disk2_movement=0 disk2_head=0"
 check "One disk keeps the same requests serialized by default" \
       "$BIN workloads/striping_two_disks.txt --no-paging --cylinders 2 --seek-cost 0 --transfer-cost 3" \
       "ticks=7 finished=2/2"
+
+# --- workload generator ----------------------------------------------------
+generated_a=$(mktemp "${TMPDIR:-/tmp}/ossim-generated.XXXXXX")
+generated_b=$(mktemp "${TMPDIR:-/tmp}/ossim-generated.XXXXXX")
+trap 'rm -f "$generated_a" "$generated_b"' 0 HUP INT TERM
+if python3 tools/generate_workload.py --seed 2040 --processes 3 --bursts 2 \
+        --output "$generated_a" &&
+   python3 tools/generate_workload.py --seed 2040 --processes 3 --bursts 2 \
+        --output "$generated_b" &&
+   cmp -s "$generated_a" "$generated_b"; then
+    generated_output=$("$BIN" "$generated_a" --frames 4 2>&1) || true
+    if echo "$generated_output" | grep -qw "finished=3/3"; then
+        echo "PASS  Workload generator is deterministic and creates runnable workloads"
+        pass=$((pass + 1))
+    else
+        echo "FAIL  Workload generator is deterministic and creates runnable workloads"
+        echo "$generated_output" | sed 's/^/      /'
+        fail=1
+    fi
+else
+    echo "FAIL  Workload generator is deterministic and creates runnable workloads"
+    fail=1
+fi
 
 echo "---"
 echo "$pass passed, $skip skipped (not implemented yet), $([ $fail = 0 ] && echo 0 || echo some) failed"

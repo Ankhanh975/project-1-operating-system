@@ -1,0 +1,15 @@
+# Three adjacent logical cylinders map to three independent disks when
+# --disks 3. Each process does one CPU tick after its disk request.
+# With transfer-cost 3, all requests complete at t=3 and CPU work ends at t=6.
+process stripe0 arrive=0 pages=1
+    disk 0
+    cpu 1
+end
+process stripe1 arrive=0 pages=1
+    disk 1
+    cpu 1
+end
+process stripe2 arrive=0 pages=1
+    disk 2
+    cpu 1
+end
