@@ -26,7 +26,8 @@ static void usage(void)
            "  --replace NAME      fifo | lru | clock                        (default fifo)\n"
            "  --disk NAME         fcfs | sstf | scan | clook                (default fcfs)\n"
            "  --cylinders N       disk cylinders 0..N-1                     (default 200)\n"
-           "  --head N            initial head cylinder                     (default 0)\n"
+           "  --disks N           RAID-0 stripe across N disks               (default 1)\n"
+           "  --head N            initial local head cylinder               (default 0)\n"
            "  --direction up|down initial head direction (SCAN, C-LOOK)     (default up)\n"
            "  --seek-speed N      cylinders crossed per tick of seeking     (default 10)\n"
            "  --seek-cost N       seek ticks = ceil(moved*N/seek-speed)     (default 1)\n"
@@ -62,7 +63,7 @@ int main(int argc, char **argv)
 {
     cfg = (config_t){
         .sched_name = "fcfs", .quantum = 4, .frames = 64, .replace_name = "fifo",
-        .disk_name = "fcfs", .cylinders = 200, .head = 0, .direction = +1,
+        .disk_name = "fcfs", .cylinders = 200, .disks = 1, .head = 0, .direction = +1,
         .seek_cost = 1, .seek_speed = 10, .transfer_cost = 1,
         .max_ticks = MAX_TICKS_DEF, .deadlock_interval = 0,
         .paging = true, .trace = false, .gantt = false, .csv_path = NULL,
@@ -77,6 +78,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--replace"))        cfg.replace_name = need_str(argc, argv, &i);
         else if (!strcmp(a, "--disk"))           cfg.disk_name = need_str(argc, argv, &i);
         else if (!strcmp(a, "--cylinders"))      cfg.cylinders = need_int(argc, argv, &i);
+        else if (!strcmp(a, "--disks"))          cfg.disks = need_int(argc, argv, &i);
         else if (!strcmp(a, "--head"))           cfg.head = need_int(argc, argv, &i);
         else if (!strcmp(a, "--direction")) {
             const char *d = need_str(argc, argv, &i);
@@ -99,6 +101,8 @@ int main(int argc, char **argv)
     }
     if (!cfg.workload_path) { usage(); return 1; }
     if (cfg.quantum <= 0) die("--quantum must be positive");
+    if (cfg.disks <= 0 || cfg.disks > MAX_DISKS)
+        die("--disks must be in 1..%d", MAX_DISKS);
     if (cfg.max_ticks <= 0) die("--max-ticks must be positive");
 
     workload_load(cfg.workload_path);

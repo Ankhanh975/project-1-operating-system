@@ -24,9 +24,9 @@ void metrics_print_gantt(void)
 
 void metrics_report(void)
 {
-    printf("\n=== ossim report: %s | sched=%s q=%d | paging=%s frames=%d replace=%s | disk=%s cyl=%d head0=%d ===\n",
+    printf("\n=== ossim report: %s | sched=%s q=%d | paging=%s frames=%d replace=%s | disk=%s cyl=%d disks=%d head0=%d ===\n",
            cfg.workload_path, sched->name, cfg.quantum, cfg.paging ? "on" : "off",
-           cfg.frames, replacer->name, disk_sched->name, cfg.cylinders, cfg.head);
+           cfg.frames, replacer->name, disk_sched->name, cfg.cylinders, cfg.disks, cfg.head);
     printf("%-4s %-10s %7s %7s %7s %10s %8s %8s %6s %6s %6s\n",
            "pid", "name", "arrive", "first", "finish", "turnaround", "waiting",
            "response", "cpu", "faults", "disk");
@@ -61,6 +61,9 @@ void metrics_report(void)
     printf("  disk_requests=%ld head_movement=%ld avg_disk_wait=%.2f head=%d\n",
            disk_served, disk_total_movement,
            disk_served ? (double)disk_wait_total / disk_served : 0, disk_head());
+    for (int d = 0; d < disk_count(); d++)
+        printf("  disk%d_requests=%ld disk%d_movement=%ld disk%d_head=%d\n",
+               d, disk_served_at(d), d, disk_movement_at(d), d, disk_head_at(d));
     /* From the tick of the fault until the page-in is done: waiting in the
      * disk queue, seek and transfer. */
     printf("  avg_fault_service=%.2f\n",

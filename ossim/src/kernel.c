@@ -197,7 +197,7 @@ static void deliver_events(void)
         case EV_DISK_DONE: {
             /* If this was a page-in, measure the fault from start to end. */
             bool pagein = p && p->state == P_WAITING && p->wait_reason == W_PAGE;
-            disk_on_complete();
+            disk_on_complete(ev.device);
             if (pagein) { fault_service_total += now - fault_start[p->pid]; faults_served++; }
             break;
         }

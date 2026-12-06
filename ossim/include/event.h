@@ -20,11 +20,13 @@ typedef struct event {
     tick_t    time;
     ev_type_t type;
     int       pid;    /* -1 if the event is not about one process */
+    int       device; /* disk index for EV_DISK_DONE, -1 otherwise */
     long      seq;    /* order of insertion, used when times are equal */
 } event_t;
 
 void event_init(void);
 void event_push(tick_t time, ev_type_t type, int pid);
+void event_push_disk(tick_t time, int pid, int disk);
 bool event_peek(event_t *out);   /* look at the earliest event without removing it */
 bool event_pop(event_t *out);
 int  event_count(void);

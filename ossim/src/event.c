@@ -18,11 +18,12 @@ static void swap(int i, int j)
 
 void event_init(void) { n = 0; seq = 0; }
 
-void event_push(tick_t time, ev_type_t type, int pid)
+static void push(tick_t time, ev_type_t type, int pid, int device)
 {
     if (n >= MAX_EVENTS) die("event queue overflow");
     if (time < now) die("event scheduled in the past (t=%ld < now=%ld)", time, now);
-    heap[n] = (event_t){ .time = time, .type = type, .pid = pid, .seq = seq++ };
+    heap[n] = (event_t){ .time = time, .type = type, .pid = pid,
+                         .device = device, .seq = seq++ };
     int i = n++;
     while (i > 0) {
         int parent = (i - 1) / 2;
@@ -30,6 +31,16 @@ void event_push(tick_t time, ev_type_t type, int pid)
         swap(i, parent);
         i = parent;
     }
+}
+
+void event_push(tick_t time, ev_type_t type, int pid)
+{
+    push(time, type, pid, -1);
+}
+
+void event_push_disk(tick_t time, int pid, int disk)
+{
+    push(time, EV_DISK_DONE, pid, disk);
 }
 
 bool event_peek(event_t *out)

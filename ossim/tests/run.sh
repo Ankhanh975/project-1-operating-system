@@ -123,6 +123,17 @@ check "Disk: SCAN moving down, head 53 -> 236" \
 check "Disk: C-LOOK moving up, head 53 -> 322" \
       "$BIN workloads/disk_textbook.txt --no-paging --head 53 --direction up --disk clook" "head_movement=322"
 
+# --- RAID-0 striping theme -------------------------------------------------
+check "Two striped disks serve independent requests in parallel" \
+      "$BIN workloads/striping_two_disks.txt --no-paging --cylinders 2 --disks 2 --seek-cost 0 --transfer-cost 3" \
+      "ticks=5 finished=2/2"
+check "Three-way striping maps requests to three independent disks" \
+      "$BIN workloads/striping_three_disks.txt --no-paging --cylinders 3 --disks 3 --seek-cost 0 --transfer-cost 3" \
+      "ticks=6 finished=3/3"
+check "One disk keeps the same requests serialized by default" \
+      "$BIN workloads/striping_two_disks.txt --no-paging --cylinders 2 --seek-cost 0 --transfer-cost 3" \
+      "ticks=7 finished=2/2"
+
 echo "---"
 echo "$pass passed, $skip skipped (not implemented yet), $([ $fail = 0 ] && echo 0 || echo some) failed"
 exit $fail

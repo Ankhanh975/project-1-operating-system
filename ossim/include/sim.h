@@ -22,6 +22,7 @@
 #define MAX_FRAMES     4096
 #define MAX_PAGES      1024    /* virtual pages per process */
 #define MAX_DISK_REQ   1024    /* requests waiting for the disk */
+#define MAX_DISKS      16      /* simulated disks in a striped array */
 #define MAX_EVENTS     8192
 #define MAX_TICKS_DEF  100000  /* default --max-ticks, stops runs that never end */
 
@@ -35,6 +36,7 @@ typedef struct config {
     const char *replace_name;    /* fifo, lru, clock */
     const char *disk_name;       /* fcfs, sstf, scan, clook */
     int         cylinders;       /* cylinders are 0 .. cylinders-1 */
+    int         disks;           /* disks in the striped array */
     int         head;            /* where the head starts */
     int         direction;       /* where it is moving at the start: +1 up, -1 down */
     int         seek_cost;       /* seek ticks = ceil(cylinders moved * seek_cost / seek_speed) */
