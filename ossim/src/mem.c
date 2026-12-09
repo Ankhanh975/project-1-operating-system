@@ -1,8 +1,11 @@
 /*
  * mem.c: paging with global replacement.
  *
- * FIFO, LRU and Clock use the shared frame metadata maintained by mem_access()
- * and mem_install().
+ * FIFO is given: it evicts the page that was loaded first.
+ * TODO checkpoint 2: LRU with frames[i].last_used, and Clock with a hand
+ * that goes round the frame table and frames[i].referenced (set on every
+ * hit, cleared when the hand passes). Both are replacer_t, like FIFO. Put
+ * them in all[] below when they work.
  */
 #include <string.h>
 #include "mem.h"
@@ -30,54 +33,20 @@ static void fifo_on_install(int f) { frames[f].loaded_at = now; }
 
 static replacer_t rep_fifo = { "fifo", fifo_init, fifo_victim, fifo_on_hit, fifo_on_install };
 
-/* LRU */
-static void lru_init(void) {}
+/* LRU
+ * TODO: the victim is the frame with the smallest last_used, among frames
+ * with used && !loading. last_used has to be updated on every hit. Look at
+ * mem_access() below before you do it again in on_hit. */
+static void lru_init(void) { die("replacement 'lru' is not implemented yet (src/mem.c)"); }
+static replacer_t rep_lru = { "lru", lru_init, NULL, NULL, NULL };
 
-static int lru_victim(void)
-{
-    int best = -1;
-    for (int i = 0; i < nframes; i++) {
-        if (!frames[i].used || frames[i].loading) continue;
-        if (best < 0 || frames[i].last_used < frames[best].last_used)
-            best = i;
-    }
-    return best;
-}
-
-static void lru_on_hit(int f)     { (void)f; }
-static void lru_on_install(int f) { (void)f; }
-
-static replacer_t rep_lru = {
-    "lru", lru_init, lru_victim, lru_on_hit, lru_on_install
-};
-
-/* Clock */
-static int clock_hand;
-
-static void clock_init(void) { clock_hand = 0; }
-
-static int clock_victim(void)
-{
-    for (int scanned = 0; scanned < 2 * nframes; scanned++) {
-        int f = clock_hand;
-        clock_hand = (clock_hand + 1) % nframes;
-        if (!frames[f].used || frames[f].loading) continue;
-        if (frames[f].referenced) {
-            frames[f].referenced = false;
-            continue;
-        }
-        return f;
-    }
-    die("Clock could not find an evictable frame");
-    return -1;
-}
-
-static void clock_on_hit(int f)     { (void)f; }
-static void clock_on_install(int f) { (void)f; }
-
-static replacer_t rep_clock = {
-    "clock", clock_init, clock_victim, clock_on_hit, clock_on_install
-};
+/* Clock
+ * TODO: second chance. Keep a `hand` that stays between calls. Move it
+ * round the frames: if referenced is true, clear it and go on; the first
+ * frame with referenced == false is the victim. Skip frames that are free
+ * or still loading. */
+static void clock_init(void) { die("replacement 'clock' is not implemented yet (src/mem.c)"); }
+static replacer_t rep_clock = { "clock", clock_init, NULL, NULL, NULL };
 
 static replacer_t *all[] = { &rep_fifo, &rep_lru, &rep_clock };
 

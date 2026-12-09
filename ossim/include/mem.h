@@ -18,8 +18,8 @@
  * can be used and tries again (see kernel.c), so victim() is only called
  * when at least one frame has used && !loading.
  *
- * A replacement policy is a replacer_t. FIFO, LRU (timestamps), and Clock
- * (second chance) are available.
+ * A replacement policy is a replacer_t. Given: FIFO.
+ * TODO checkpoint 2: LRU (with timestamps) and Clock (second chance).
  */
 #ifndef OSSIM_MEM_H
 #define OSSIM_MEM_H
