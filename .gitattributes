@@ -1,0 +1,13 @@
+# Line endings for the whole repository.
+#
+# The simulator is built and tested with make and sh on Linux, macOS and WSL.
+# A shell script saved with Windows line endings (CRLF) stops with
+# "Syntax error", and a file that only changed its line endings shows up as a
+# change on every line. These rules keep every text file with LF line endings,
+# both in the repository and in the working copy, on every operating system.
+* text=auto eol=lf
+
+# Binary files are never converted.
+*.pdf binary
+*.png binary
+*.jpg binary
