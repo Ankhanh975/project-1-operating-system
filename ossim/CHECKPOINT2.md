@@ -48,12 +48,12 @@ with the check that now passes.*
 ### 2.1 Page replacement (Pham Duy Phat, pull request #2)
 
 Replacement is global: all processes share `--frames` frames. `mem_access()`
-handles every reference. On a hit it stamps `last_used = now` and sets the
-reference bit `referenced`. On a fault it takes a free frame or, if no frame
-is free, asks the policy for a victim; the frame
-is marked `loading` until the page-in finishes, and then `mem_install()`
-stamps `last_used` and sets `referenced` again. A policy only chooses the
-victim.
+handles every reference. On a hit it records the use for the policy:
+`last_used = now` for LRU, the reference bit `referenced` for Clock. On a
+fault it takes a free frame or, if no frame is free, asks the policy for a
+victim; the frame is marked `loading` until the page-in finishes. Then
+`mem_install()` makes the page valid and the policy records it as just used
+(`last_used` for LRU, the reference bit for Clock).
 
 - **LRU** evicts the evictable frame with the smallest `last_used`, the page
   that has gone longest without a reference. Pull request #2 also keeps the
