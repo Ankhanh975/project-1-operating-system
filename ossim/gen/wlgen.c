@@ -2,19 +2,27 @@
  * @file wlgen.c
  * @author Daniela Mendez Ramirez
  * @date 2026-12-18
- * @version 0.1
+ * @version 0.2
  * @brief Random workload generator for the ossim kernel simulator.
  * @details wlgen writes a workload file in the format that ossim reads (see
- *          include/workload.h). In this first version every process is a list
- *          of CPU bursts. The options control the number of processes, their
- *          arrivals and priorities, and the number and length of the bursts.
- *          "gen/wlgen --help" lists every option with its default.
+ *          include/workload.h). Each process is a list of CPU bursts. Between
+ *          two bursts a process may block on generic I/O ("io N") or on a disk
+ *          request ("disk C").
+ *
+ *          The options control the number of processes, their arrivals and
+ *          priorities, the number and length of the CPU bursts and the amount
+ *          of I/O. "gen/wlgen --help" lists every option with its default.
  *
  *          Same seed, same file: wlgen has its own random number generator
  *          (SplitMix64) that uses only 64-bit integer arithmetic, so the same
  *          options and the same --seed give exactly the same file on every
  *          computer. The first lines of the file show the command that writes
  *          it again.
+ *
+ *          One random stream per part: processes, I/O and disk cylinders each
+ *          draw from their own stream. Changing one option therefore changes
+ *          only its own part of the file. For example, a sweep over --io-prob
+ *          keeps the same CPU bursts, which makes the experiments fair.
  * @note Compilation command (the Makefile runs it with "make"):
  *       cc -std=c99 -Wall -Wextra -Werror -O2 -g -Iinclude -o gen/wlgen gen/wlgen.c
  *       -std=c99: compiles the code as ISO C99, as the course rules require
@@ -49,7 +57,12 @@ typedef struct options {
     int bursts;                   /* CPU bursts per process */
     int cpu_min;                  /* shortest CPU burst, in ticks */
     int cpu_max;                  /* longest CPU burst, in ticks */
+    int io_prob;                  /* % of the gaps between bursts that block */
+    int disk_prob;                /* % of those blocks that are disk requests */
+    int io_min;                   /* shortest generic I/O, in ticks */
+    int io_max;                   /* longest generic I/O, in ticks */
     int pages;                    /* virtual pages of every process */
+    int cylinders;                /* disk size, the same as ossim --cylinders */
     unsigned long long seed;      /* seed of the random generator */
     const char *output;           /* file to write, NULL = standard output */
 } options_t;
@@ -59,9 +72,11 @@ typedef struct rng {
     uint64_t state;               /* moves forward every time a number is drawn */
 } rng_t;
 
-/* The random streams of the generator. */
+/* One random stream for each part of the workload (see @details). */
 typedef struct streams {
     rng_t proc;                   /* arrivals, priorities and CPU burst lengths */
+    rng_t io;                     /* if a gap blocks, disk or io, and the io length */
+    rng_t disk;                   /* cylinders of the disk requests */
 } streams_t;
 
 /* Everything the generator needs while it writes one file. */
@@ -73,7 +88,7 @@ typedef struct generator {
 
 
 /* Constants */
-#define WLGEN_VERSION  "0.1"      /* printed in the first line of every file */
+#define WLGEN_VERSION  "0.2"      /* printed in the first line of every file */
 
 /* Default value of every option, also shown by --help. */
 #define DEF_PROCS         8
@@ -82,13 +97,19 @@ typedef struct generator {
 #define DEF_BURSTS        4
 #define DEF_CPU_MIN       2
 #define DEF_CPU_MAX       10
+#define DEF_IO_PROB       50
+#define DEF_DISK_PROB     50
+#define DEF_IO_MIN        2
+#define DEF_IO_MAX        8
 #define DEF_PAGES         8
+#define DEF_CYLINDERS     200
 #define DEF_SEED          1
 
 /* Largest values accepted, so that every file fits the limits of ossim. */
 #define MAX_BURSTS     (MAX_OPS / 2)  /* room for a burst and the I/O after it */
 #define MAX_PRIO       99             /* largest priority number */
-#define MAX_LENGTH     10000          /* longest arrival gap, in ticks */
+#define MAX_LENGTH     10000          /* longest arrival gap or I/O, in ticks */
+#define MAX_CYLINDERS  1000000        /* largest disk */
 
 
 /* Prototype Functions */
@@ -103,8 +124,10 @@ static void print_usage(void);
 static uint64_t rng_next(rng_t *r);
 static void rng_seed_all(streams_t *s, unsigned long long seed);
 static int  rng_range(rng_t *r, int lo, int hi);
+static bool rng_chance(rng_t *r, int percent);
 static void write_header(generator_t *g);
 static void write_process(generator_t *g, int number, int arrival);
+static int  next_cylinder(generator_t *g);
 
 
 /* Main Function */
@@ -173,7 +196,12 @@ static void set_defaults(options_t *o)
     o->bursts       = DEF_BURSTS;
     o->cpu_min      = DEF_CPU_MIN;
     o->cpu_max      = DEF_CPU_MAX;
+    o->io_prob      = DEF_IO_PROB;
+    o->disk_prob    = DEF_DISK_PROB;
+    o->io_min       = DEF_IO_MIN;
+    o->io_max       = DEF_IO_MAX;
     o->pages        = DEF_PAGES;
+    o->cylinders    = DEF_CYLINDERS;
     o->seed         = DEF_SEED;
     o->output       = NULL;
 }
@@ -198,7 +226,12 @@ static void parse_options(int argc, char **argv, options_t *o)
         else if (!strcmp(a, "--bursts"))       o->bursts       = parse_int(a, need_value(argc, argv, &i), 1, MAX_BURSTS);
         else if (!strcmp(a, "--cpu-min"))      o->cpu_min      = parse_int(a, need_value(argc, argv, &i), 1, MAX_REFS);
         else if (!strcmp(a, "--cpu-max"))      o->cpu_max      = parse_int(a, need_value(argc, argv, &i), 1, MAX_REFS);
+        else if (!strcmp(a, "--io-prob"))      o->io_prob      = parse_int(a, need_value(argc, argv, &i), 0, 100);
+        else if (!strcmp(a, "--disk-prob"))    o->disk_prob    = parse_int(a, need_value(argc, argv, &i), 0, 100);
+        else if (!strcmp(a, "--io-min"))       o->io_min       = parse_int(a, need_value(argc, argv, &i), 1, MAX_LENGTH);
+        else if (!strcmp(a, "--io-max"))       o->io_max       = parse_int(a, need_value(argc, argv, &i), 1, MAX_LENGTH);
         else if (!strcmp(a, "--pages"))        o->pages        = parse_int(a, need_value(argc, argv, &i), 1, MAX_PAGES);
+        else if (!strcmp(a, "--cylinders"))    o->cylinders    = parse_int(a, need_value(argc, argv, &i), 1, MAX_CYLINDERS);
         else if (!strcmp(a, "--seed"))         o->seed         = parse_seed(need_value(argc, argv, &i));
         else if (!strcmp(a, "--output") || !strcmp(a, "-o")) o->output = need_value(argc, argv, &i);
         else die("unknown option '%s' (try --help)", a);
@@ -267,6 +300,8 @@ static void check_options(options_t *o)
 {
     if (o->cpu_min > o->cpu_max)
         die("--cpu-min (%d) is larger than --cpu-max (%d)", o->cpu_min, o->cpu_max);
+    if (o->io_min > o->io_max)
+        die("--io-min (%d) is larger than --io-max (%d)", o->io_min, o->io_max);
 }
 
 /**
@@ -287,12 +322,21 @@ static void print_usage(void)
            "  --bursts N        CPU bursts per process                    (default %d, max %d)\n"
            "  --cpu-min N       shortest CPU burst, in ticks              (default %d)\n"
            "  --cpu-max N       longest CPU burst, in ticks               (default %d, max %d)\n"
+           "I/O between two CPU bursts\n"
+           "  --io-prob P       %% of the gaps where the process blocks    (default %d)\n"
+           "  --disk-prob P     %% of those blocks that are disk requests  (default %d)\n"
+           "  --io-min N        shortest generic I/O, in ticks            (default %d)\n"
+           "  --io-max N        longest generic I/O, in ticks             (default %d)\n"
+           "Disk requests\n"
+           "  --cylinders N     disk size, use the same value in ossim    (default %d)\n"
            "Output\n"
            "  --seed S          seed of the random generator              (default %d)\n"
            "  --output FILE     write to FILE instead of standard output (also -o)\n"
            "  --help            show this help (also -h)\n",
            DEF_PROCS, MAX_PROCS, DEF_ARRIVAL_GAP, DEF_PRIO_MAX, DEF_PAGES, MAX_PAGES,
-           DEF_BURSTS, MAX_BURSTS, DEF_CPU_MIN, DEF_CPU_MAX, MAX_REFS, DEF_SEED);
+           DEF_BURSTS, MAX_BURSTS, DEF_CPU_MIN, DEF_CPU_MAX, MAX_REFS,
+           DEF_IO_PROB, DEF_DISK_PROB, DEF_IO_MIN, DEF_IO_MAX,
+           DEF_CYLINDERS, DEF_SEED);
 }
 
 /**
@@ -320,8 +364,8 @@ static uint64_t rng_next(rng_t *r)
 /**
  * @brief Gives every random stream its own starting state.
  * @details A master generator, seeded with --seed, draws the starting state
- *          of each stream, so the streams start at unrelated points of the
- *          SplitMix64 sequence.
+ *          of each stream. The streams then start at unrelated points of the
+ *          SplitMix64 sequence, so they do not repeat each other.
  * @param s Streams to initialize.
  * @param seed Value of --seed.
  */
@@ -331,6 +375,8 @@ static void rng_seed_all(streams_t *s, unsigned long long seed)
 
     master.state = (uint64_t)seed;
     s->proc.state = rng_next(&master);
+    s->io.state   = rng_next(&master);
+    s->disk.state = rng_next(&master);
 }
 
 /**
@@ -350,6 +396,20 @@ static int rng_range(rng_t *r, int lo, int hi)
 }
 
 /**
+ * @brief Returns true with the given probability.
+ * @details 0 % and 100 % do not draw a number, so they never move the stream.
+ * @param r Stream to draw from.
+ * @param percent Probability in percent, 0..100.
+ * @return true in about percent cases out of 100.
+ */
+static bool rng_chance(rng_t *r, int percent)
+{
+    if (percent <= 0)   return false;
+    if (percent >= 100) return true;
+    return rng_range(r, 1, 100) <= percent;
+}
+
+/**
  * @brief Writes the comment block at the top of the file.
  * @details The comment shows the exact command that writes this file again,
  *          with every option in a fixed order. The --output path is left out,
@@ -363,15 +423,23 @@ static void write_header(generator_t *g)
     fprintf(g->out, "# ossim workload written by wlgen %s (COMP2040 group project).\n", WLGEN_VERSION);
     fprintf(g->out, "# Write the same file again, from the ossim folder, with:\n");
     fprintf(g->out, "#   gen/wlgen --seed %llu --procs %d --arrival-gap %d --prio-max %d"
-                    " --bursts %d --cpu-min %d --cpu-max %d --pages %d\n\n",
+                    " --bursts %d --cpu-min %d --cpu-max %d --io-prob %d --disk-prob %d"
+                    " --io-min %d --io-max %d --pages %d --cylinders %d\n",
             o->seed, o->procs, o->arrival_gap, o->prio_max,
-            o->bursts, o->cpu_min, o->cpu_max, o->pages);
+            o->bursts, o->cpu_min, o->cpu_max, o->io_prob, o->disk_prob,
+            o->io_min, o->io_max, o->pages, o->cylinders);
+    fprintf(g->out, "# Run it with the same disk size: ./ossim <file> --cylinders %d\n\n", o->cylinders);
 }
 
 /**
  * @brief Writes one process block, from "process" to "end".
- * @details The process has --bursts CPU bursts. A "cpu" operation without
- *          refs= makes ossim reference the pages 0, 1, ..., pages-1 in a loop.
+ * @details The process has --bursts CPU bursts and ends with a CPU burst.
+ *          In each gap between two bursts it blocks with probability
+ *          --io-prob; a block is a disk request with probability --disk-prob,
+ *          otherwise a generic I/O. A gap that does not block gives two cpu
+ *          operations in a row, which ossim runs one after the other. A "cpu"
+ *          operation without refs= makes ossim reference the pages 0, 1, ...,
+ *          pages-1 in a loop.
  * @param g Generator.
  * @param number Process number: the name is P<number>, which is also its pid.
  * @param arrival Arrival tick.
@@ -387,6 +455,24 @@ static void write_process(generator_t *g, int number, int arrival)
         int length = rng_range(&g->rng.proc, o->cpu_min, o->cpu_max);  /* ticks of this burst */
 
         fprintf(g->out, "    cpu %d\n", length);
+
+        if (burst == o->bursts) break;                     /* no gap after the last burst */
+        if (!rng_chance(&g->rng.io, o->io_prob)) continue; /* this gap does not block */
+        if (rng_chance(&g->rng.io, o->disk_prob))
+            fprintf(g->out, "    disk %d\n", next_cylinder(g));
+        else
+            fprintf(g->out, "    io %d\n", rng_range(&g->rng.io, o->io_min, o->io_max));
     }
     fprintf(g->out, "end\n\n");
+}
+
+/**
+ * @brief Chooses the cylinder of the next disk request.
+ * @details Every cylinder of the disk has the same chance.
+ * @param g Generator.
+ * @return A cylinder in 0..cylinders-1.
+ */
+static int next_cylinder(generator_t *g)
+{
+    return rng_range(&g->rng.disk, 0, g->opt.cylinders - 1);
 }
