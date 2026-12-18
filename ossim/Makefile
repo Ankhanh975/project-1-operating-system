@@ -4,8 +4,10 @@ CFLAGS  ?= -std=c99 -Wall -Wextra -Werror -O2 -g -Iinclude
 SRC      = $(wildcard src/*.c)
 OBJ      = $(SRC:src/%.c=build/%.o)
 BIN      = ossim
+# Workload generator: a separate program, one source file (gen/wlgen.c).
+GEN      = gen/wlgen
 
-all: $(BIN)
+all: $(BIN) $(GEN)
 
 $(BIN): $(OBJ)
 	$(CC) $(CFLAGS) -o $@ $^
@@ -16,10 +18,14 @@ build/%.o: src/%.c include/*.h | build
 build:
 	mkdir -p build
 
-test: $(BIN)
+# wlgen reads the limits of ossim (MAX_PROCS, MAX_OPS, ...) from include/sim.h.
+$(GEN): gen/wlgen.c include/sim.h
+	$(CC) $(CFLAGS) -o $@ gen/wlgen.c
+
+test: $(BIN) $(GEN)
 	sh tests/run.sh
 
 clean:
-	rm -rf build $(BIN)
+	rm -rf build $(BIN) $(GEN)
 
 .PHONY: all test clean

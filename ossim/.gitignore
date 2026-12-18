@@ -1,4 +1,5 @@
 build/
 ossim
+gen/wlgen
 *.o
 *.csv
