@@ -2,16 +2,18 @@
  * @file wlgen.c
  * @author Daniela Mendez Ramirez
  * @date 2026-12-18
- * @version 0.2
+ * @version 0.3
  * @brief Random workload generator for the ossim kernel simulator.
  * @details wlgen writes a workload file in the format that ossim reads (see
  *          include/workload.h). Each process is a list of CPU bursts. Between
  *          two bursts a process may block on generic I/O ("io N") or on a disk
- *          request ("disk C").
+ *          request ("disk C"). Every CPU burst lists one page reference per
+ *          tick ("refs=..."), chosen by a working-set model of locality.
  *
  *          The options control the number of processes, their arrivals and
- *          priorities, the number and length of the CPU bursts and the amount
- *          of I/O. "gen/wlgen --help" lists every option with its default.
+ *          priorities, the number and length of the CPU bursts, the amount of
+ *          I/O and the locality of the page references. "gen/wlgen --help"
+ *          lists every option with its default.
  *
  *          Same seed, same file: wlgen has its own random number generator
  *          (SplitMix64) that uses only 64-bit integer arithmetic, so the same
@@ -19,10 +21,11 @@
  *          computer. The first lines of the file show the command that writes
  *          it again.
  *
- *          One random stream per part: processes, I/O and disk cylinders each
- *          draw from their own stream. Changing one option therefore changes
- *          only its own part of the file. For example, a sweep over --io-prob
- *          keeps the same CPU bursts, which makes the experiments fair.
+ *          One random stream per part: processes, I/O, disk cylinders and page
+ *          references each draw from their own stream. Changing one option
+ *          therefore changes only its own part of the file. For example, a
+ *          sweep over --io-prob keeps the same CPU bursts and page references,
+ *          which makes the experiments fair.
  * @note Compilation command (the Makefile runs it with "make"):
  *       cc -std=c99 -Wall -Wextra -Werror -O2 -g -Iinclude -o gen/wlgen gen/wlgen.c
  *       -std=c99: compiles the code as ISO C99, as the course rules require
@@ -62,6 +65,9 @@ typedef struct options {
     int io_min;                   /* shortest generic I/O, in ticks */
     int io_max;                   /* longest generic I/O, in ticks */
     int pages;                    /* virtual pages of every process */
+    int locality;                 /* % of references inside the working set */
+    int ws_size;                  /* pages in the working-set window */
+    int phase;                    /* references before the window moves, 0 = never */
     int cylinders;                /* disk size, the same as ossim --cylinders */
     unsigned long long seed;      /* seed of the random generator */
     const char *output;           /* file to write, NULL = standard output */
@@ -77,7 +83,14 @@ typedef struct streams {
     rng_t proc;                   /* arrivals, priorities and CPU burst lengths */
     rng_t io;                     /* if a gap blocks, disk or io, and the io length */
     rng_t disk;                   /* cylinders of the disk requests */
+    rng_t mem;                    /* page references */
 } streams_t;
+
+/* What the generator remembers about the process it is writing. */
+typedef struct proc_state {
+    int ws_base;                  /* first page of the current working-set window */
+    int refs_in_phase;            /* references made since the window last moved */
+} proc_state_t;
 
 /* Everything the generator needs while it writes one file. */
 typedef struct generator {
@@ -88,7 +101,8 @@ typedef struct generator {
 
 
 /* Constants */
-#define WLGEN_VERSION  "0.2"      /* printed in the first line of every file */
+#define WLGEN_VERSION  "0.3"      /* printed in the first line of every file */
+#define PHASE_NEVER    0          /* --phase 0: the working-set window never moves */
 
 /* Default value of every option, also shown by --help. */
 #define DEF_PROCS         8
@@ -102,6 +116,9 @@ typedef struct generator {
 #define DEF_IO_MIN        2
 #define DEF_IO_MAX        8
 #define DEF_PAGES         8
+#define DEF_LOCALITY      90
+#define DEF_WS_SIZE       3
+#define DEF_PHASE         25
 #define DEF_CYLINDERS     200
 #define DEF_SEED          1
 
@@ -127,6 +144,8 @@ static int  rng_range(rng_t *r, int lo, int hi);
 static bool rng_chance(rng_t *r, int percent);
 static void write_header(generator_t *g);
 static void write_process(generator_t *g, int number, int arrival);
+static void write_cpu_burst(generator_t *g, proc_state_t *st, int length);
+static int  next_page(generator_t *g, proc_state_t *st);
 static int  next_cylinder(generator_t *g);
 
 
@@ -201,6 +220,9 @@ static void set_defaults(options_t *o)
     o->io_min       = DEF_IO_MIN;
     o->io_max       = DEF_IO_MAX;
     o->pages        = DEF_PAGES;
+    o->locality     = DEF_LOCALITY;
+    o->ws_size      = DEF_WS_SIZE;
+    o->phase        = DEF_PHASE;
     o->cylinders    = DEF_CYLINDERS;
     o->seed         = DEF_SEED;
     o->output       = NULL;
@@ -231,6 +253,9 @@ static void parse_options(int argc, char **argv, options_t *o)
         else if (!strcmp(a, "--io-min"))       o->io_min       = parse_int(a, need_value(argc, argv, &i), 1, MAX_LENGTH);
         else if (!strcmp(a, "--io-max"))       o->io_max       = parse_int(a, need_value(argc, argv, &i), 1, MAX_LENGTH);
         else if (!strcmp(a, "--pages"))        o->pages        = parse_int(a, need_value(argc, argv, &i), 1, MAX_PAGES);
+        else if (!strcmp(a, "--locality"))     o->locality     = parse_int(a, need_value(argc, argv, &i), 0, 100);
+        else if (!strcmp(a, "--ws-size"))      o->ws_size      = parse_int(a, need_value(argc, argv, &i), 1, MAX_PAGES);
+        else if (!strcmp(a, "--phase"))        o->phase        = parse_int(a, need_value(argc, argv, &i), 0, MAX_LENGTH);
         else if (!strcmp(a, "--cylinders"))    o->cylinders    = parse_int(a, need_value(argc, argv, &i), 1, MAX_CYLINDERS);
         else if (!strcmp(a, "--seed"))         o->seed         = parse_seed(need_value(argc, argv, &i));
         else if (!strcmp(a, "--output") || !strcmp(a, "-o")) o->output = need_value(argc, argv, &i);
@@ -294,7 +319,10 @@ static unsigned long long parse_seed(const char *text)
 
 /**
  * @brief Checks the rules that involve more than one option.
- * @param o Options to check.
+ * @details A minimum larger than its maximum is an error. A working-set
+ *          window larger than the address space is reduced to the whole
+ *          address space; the header of the file shows the value that was used.
+ * @param o Options to check and adjust.
  */
 static void check_options(options_t *o)
 {
@@ -302,6 +330,8 @@ static void check_options(options_t *o)
         die("--cpu-min (%d) is larger than --cpu-max (%d)", o->cpu_min, o->cpu_max);
     if (o->io_min > o->io_max)
         die("--io-min (%d) is larger than --io-max (%d)", o->io_min, o->io_max);
+    if (o->ws_size > o->pages)
+        o->ws_size = o->pages;
 }
 
 /**
@@ -317,7 +347,6 @@ static void print_usage(void)
            "  --procs N         number of processes                       (default %d, max %d)\n"
            "  --arrival-gap N   mean ticks between two arrivals, 0 = all at tick 0 (default %d)\n"
            "  --prio-max N      priorities are drawn from 1..N, 1 = highest (default %d)\n"
-           "  --pages N         virtual pages of each process             (default %d, max %d)\n"
            "CPU bursts\n"
            "  --bursts N        CPU bursts per process                    (default %d, max %d)\n"
            "  --cpu-min N       shortest CPU burst, in ticks              (default %d)\n"
@@ -327,15 +356,21 @@ static void print_usage(void)
            "  --disk-prob P     %% of those blocks that are disk requests  (default %d)\n"
            "  --io-min N        shortest generic I/O, in ticks            (default %d)\n"
            "  --io-max N        longest generic I/O, in ticks             (default %d)\n"
+           "Page references (one per CPU tick)\n"
+           "  --pages N         virtual pages of each process             (default %d, max %d)\n"
+           "  --locality P      %% of references inside the working set    (default %d)\n"
+           "  --ws-size N       pages in the working-set window           (default %d)\n"
+           "  --phase N         references before the window moves, 0 = never (default %d)\n"
            "Disk requests\n"
            "  --cylinders N     disk size, use the same value in ossim    (default %d)\n"
            "Output\n"
            "  --seed S          seed of the random generator              (default %d)\n"
            "  --output FILE     write to FILE instead of standard output (also -o)\n"
            "  --help            show this help (also -h)\n",
-           DEF_PROCS, MAX_PROCS, DEF_ARRIVAL_GAP, DEF_PRIO_MAX, DEF_PAGES, MAX_PAGES,
+           DEF_PROCS, MAX_PROCS, DEF_ARRIVAL_GAP, DEF_PRIO_MAX,
            DEF_BURSTS, MAX_BURSTS, DEF_CPU_MIN, DEF_CPU_MAX, MAX_REFS,
            DEF_IO_PROB, DEF_DISK_PROB, DEF_IO_MIN, DEF_IO_MAX,
+           DEF_PAGES, MAX_PAGES, DEF_LOCALITY, DEF_WS_SIZE, DEF_PHASE,
            DEF_CYLINDERS, DEF_SEED);
 }
 
@@ -377,6 +412,7 @@ static void rng_seed_all(streams_t *s, unsigned long long seed)
     s->proc.state = rng_next(&master);
     s->io.state   = rng_next(&master);
     s->disk.state = rng_next(&master);
+    s->mem.state  = rng_next(&master);
 }
 
 /**
@@ -424,10 +460,12 @@ static void write_header(generator_t *g)
     fprintf(g->out, "# Write the same file again, from the ossim folder, with:\n");
     fprintf(g->out, "#   gen/wlgen --seed %llu --procs %d --arrival-gap %d --prio-max %d"
                     " --bursts %d --cpu-min %d --cpu-max %d --io-prob %d --disk-prob %d"
-                    " --io-min %d --io-max %d --pages %d --cylinders %d\n",
+                    " --io-min %d --io-max %d --pages %d --locality %d --ws-size %d --phase %d"
+                    " --cylinders %d\n",
             o->seed, o->procs, o->arrival_gap, o->prio_max,
             o->bursts, o->cpu_min, o->cpu_max, o->io_prob, o->disk_prob,
-            o->io_min, o->io_max, o->pages, o->cylinders);
+            o->io_min, o->io_max, o->pages, o->locality, o->ws_size, o->phase,
+            o->cylinders);
     fprintf(g->out, "# Run it with the same disk size: ./ossim <file> --cylinders %d\n\n", o->cylinders);
 }
 
@@ -437,9 +475,7 @@ static void write_header(generator_t *g)
  *          In each gap between two bursts it blocks with probability
  *          --io-prob; a block is a disk request with probability --disk-prob,
  *          otherwise a generic I/O. A gap that does not block gives two cpu
- *          operations in a row, which ossim runs one after the other. A "cpu"
- *          operation without refs= makes ossim reference the pages 0, 1, ...,
- *          pages-1 in a loop.
+ *          operations in a row, which ossim runs one after the other.
  * @param g Generator.
  * @param number Process number: the name is P<number>, which is also its pid.
  * @param arrival Arrival tick.
@@ -447,14 +483,18 @@ static void write_header(generator_t *g)
 static void write_process(generator_t *g, int number, int arrival)
 {
     const options_t *o = &g->opt;  /* shorter name */
+    proc_state_t st;              /* locality state of this process */
     int prio;                     /* priority of this process */
 
     prio = rng_range(&g->rng.proc, 1, o->prio_max);
+    st.ws_base = rng_range(&g->rng.mem, 0, o->pages - o->ws_size);
+    st.refs_in_phase = 0;
+
     fprintf(g->out, "process P%d arrive=%d prio=%d pages=%d\n", number, arrival, prio, o->pages);
     for (int burst = 1; burst <= o->bursts; burst++) {
         int length = rng_range(&g->rng.proc, o->cpu_min, o->cpu_max);  /* ticks of this burst */
 
-        fprintf(g->out, "    cpu %d\n", length);
+        write_cpu_burst(g, &st, length);
 
         if (burst == o->bursts) break;                     /* no gap after the last burst */
         if (!rng_chance(&g->rng.io, o->io_prob)) continue; /* this gap does not block */
@@ -464,6 +504,51 @@ static void write_process(generator_t *g, int number, int arrival)
             fprintf(g->out, "    io %d\n", rng_range(&g->rng.io, o->io_min, o->io_max));
     }
     fprintf(g->out, "end\n\n");
+}
+
+/**
+ * @brief Writes one "cpu" operation with one page reference per tick.
+ * @param g Generator.
+ * @param st State of the process, for the locality model.
+ * @param length Ticks of the burst.
+ */
+static void write_cpu_burst(generator_t *g, proc_state_t *st, int length)
+{
+    fprintf(g->out, "    cpu %d refs=", length);
+    for (int tick = 0; tick < length; tick++) {
+        if (tick > 0) fputc(',', g->out);
+        fprintf(g->out, "%d", next_page(g, st));
+    }
+    fputc('\n', g->out);
+}
+
+/**
+ * @brief Chooses the next page reference with the working-set model.
+ * @details The process uses a window of --ws-size neighbouring pages, its
+ *          working set. With probability --locality the reference is a page
+ *          of the window, otherwise any page of the process. After every
+ *          --phase references the window jumps to a new random place: the
+ *          program moves to another part of its code (textbook Sec. 10.6.1).
+ *          High locality and a small window give few page faults; low locality
+ *          spreads the references over the whole address space.
+ * @param g Generator.
+ * @param st State of the process.
+ * @return A page in 0..pages-1.
+ */
+static int next_page(generator_t *g, proc_state_t *st)
+{
+    const options_t *o = &g->opt;  /* shorter name */
+    rng_t *r = &g->rng.mem;       /* stream of the page references */
+
+    if (o->phase != PHASE_NEVER && st->refs_in_phase == o->phase) {
+        st->ws_base = rng_range(r, 0, o->pages - o->ws_size);
+        st->refs_in_phase = 0;
+    }
+    st->refs_in_phase++;
+
+    if (rng_chance(r, o->locality))
+        return st->ws_base + rng_range(r, 0, o->ws_size - 1);   /* inside the window */
+    return rng_range(r, 0, o->pages - 1);                      /* anywhere */
 }
 
 /**
