@@ -1,0 +1,28 @@
+# Own disk-scheduling case for Checkpoint 2: requests that arrive while the
+# disk is busy. Computed by hand before running ossim (CHECKPOINT2.md,
+# Appendix A). Head at cylinder 50, moving up, 200 cylinders, default costs:
+# a request takes ceil(cylinders moved / 10) + 1 ticks.
+#   A: cylinder 30, arrives at t=0      C: cylinder 60, arrives at t=1
+#   B: cylinder 120, arrives at t=0     D: cylinder 10, arrives at t=2
+# C and D arrive while the disk is serving the first request, so the policy
+# only sees them at its second choice.
+#   policy   order served            head movement   average disk wait
+#   FCFS     A B C D                 220             (0+3+12+18)/4 = 8.25
+#   SSTF     A D C B                 150             (0+1+5+12)/4  = 4.50
+#   SCAN     B, edge 199, C A D      338             (0+7+31+33)/4 = 17.75
+#   C-LOOK   B D A C                 230             (0+6+20+22)/4 = 12.00
+# Run with --no-paging so that these four requests are the only disk traffic:
+#   ./ossim workloads/disk_busy.txt --no-paging --head 50 --disk sstf --trace
+
+process A arrive=0 pages=1
+    disk 30
+end
+process B arrive=0 pages=1
+    disk 120
+end
+process C arrive=1 pages=1
+    disk 60
+end
+process D arrive=2 pages=1
+    disk 10
+end

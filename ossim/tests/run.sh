@@ -134,6 +134,16 @@ check "Paging (own case): LRU, 4 frames -> 12 faults" \
       "$BIN workloads/paging_own.txt --frames 4 --replace lru" "page_faults=12"
 check "Paging (own case): Clock, 4 frames -> 13 faults" \
       "$BIN workloads/paging_own.txt --frames 4 --replace clock" "page_faults=13"
+# disk_busy.txt: C and D arrive while the disk serves the first request.
+# Head 50 moving up; the expected movement and average wait of each policy:
+check "Disk (own case, busy disk): FCFS -> 220 cylinders, wait 8.25" \
+      "$BIN workloads/disk_busy.txt --no-paging --head 50 --disk fcfs" "head_movement=220 avg_disk_wait=8.25"
+check "Disk (own case, busy disk): SSTF -> 150 cylinders, wait 4.50" \
+      "$BIN workloads/disk_busy.txt --no-paging --head 50 --disk sstf" "head_movement=150 avg_disk_wait=4.50"
+check "Disk (own case, busy disk): SCAN up -> 338 cylinders, wait 17.75" \
+      "$BIN workloads/disk_busy.txt --no-paging --head 50 --direction up --disk scan" "head_movement=338 avg_disk_wait=17.75"
+check "Disk (own case, busy disk): C-LOOK up -> 230 cylinders, wait 12.00" \
+      "$BIN workloads/disk_busy.txt --no-paging --head 50 --direction up --disk clook" "head_movement=230 avg_disk_wait=12.00"
 
 # --- RAID-0 striping theme -------------------------------------------------
 check "Two striped disks serve independent requests in parallel" \
