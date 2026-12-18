@@ -2,13 +2,15 @@
  * @file wlgen.c
  * @author Daniela Mendez Ramirez
  * @date 2026-12-18
- * @version 0.4
+ * @version 0.5
  * @brief Random workload generator for the ossim kernel simulator.
  * @details wlgen writes a workload file in the format that ossim reads (see
  *          include/workload.h). Each process is a list of CPU bursts. Between
  *          two bursts a process may block on generic I/O ("io N") or on a disk
- *          request ("disk C"). Every CPU burst lists one page reference per
- *          tick ("refs=..."), chosen by a working-set model of locality.
+ *          request ("disk C"), and a burst may run inside a critical section
+ *          protected by a shared semaphore ("wait lock" ... "signal lock").
+ *          Every CPU burst lists one page reference per tick ("refs=..."),
+ *          chosen by a working-set model of locality.
  *
  *          The options control the number of processes, their arrivals and
  *          priorities, the number and length of the CPU bursts, the amount of
@@ -21,10 +23,10 @@
  *          computer. The first lines of the file show the command that writes
  *          it again.
  *
- *          One random stream per part: processes, I/O, disk cylinders and page
- *          references each draw from their own stream. Changing one option
- *          therefore changes only its own part of the file. For example, a
- *          sweep over --io-prob keeps the same CPU bursts and page references,
+ *          One random stream per part: processes, I/O, disk cylinders, page
+ *          references and locks each draw from their own stream. Changing one
+ *          option therefore changes only its own part of the file. For example,
+ *          a sweep over --io-prob keeps the same CPU bursts and page references,
  *          which makes the experiments fair.
  * @note Compilation command (the Makefile runs it with "make"):
  *       cc -std=c99 -Wall -Wextra -Werror -O2 -g -Iinclude -o gen/wlgen gen/wlgen.c
@@ -78,6 +80,7 @@ typedef struct options {
     int cylinders;                /* disk size, the same as ossim --cylinders */
     disk_pattern_t disk_pattern;  /* random, local or sequential */
     int disk_spread;              /* largest step of local and sequential requests */
+    int lock_prob;                /* % of CPU bursts inside the shared lock */
     unsigned long long seed;      /* seed of the random generator */
     const char *output;           /* file to write, NULL = standard output */
 } options_t;
@@ -93,6 +96,7 @@ typedef struct streams {
     rng_t io;                     /* if a gap blocks, disk or io, and the io length */
     rng_t disk;                   /* cylinders of the disk requests */
     rng_t mem;                    /* page references */
+    rng_t lock;                   /* which CPU bursts are critical sections */
 } streams_t;
 
 /* What the generator remembers about the process it is writing. */
@@ -111,7 +115,8 @@ typedef struct generator {
 
 
 /* Constants */
-#define WLGEN_VERSION  "0.4"      /* printed in the first line of every file */
+#define WLGEN_VERSION  "0.5"      /* printed in the first line of every file */
+#define LOCK_NAME      "lock"     /* name of the shared semaphore */
 #define PHASE_NEVER    0          /* --phase 0: the working-set window never moves */
 
 /* Default value of every option, also shown by --help. */
@@ -132,10 +137,12 @@ typedef struct generator {
 #define DEF_CYLINDERS     200
 #define DEF_DISK_PATTERN  DISK_RANDOM
 #define DEF_DISK_SPREAD   10
+#define DEF_LOCK_PROB     0
 #define DEF_SEED          1
 
 /* Largest values accepted, so that every file fits the limits of ossim. */
-#define MAX_BURSTS     (MAX_OPS / 2)  /* room for a burst and the I/O after it */
+#define MAX_BURSTS     (MAX_OPS / 4)  /* one burst needs at most 4 operations:
+                                         wait, cpu, signal and io or disk */
 #define MAX_PRIO       99             /* largest priority number */
 #define MAX_LENGTH     10000          /* longest arrival gap or I/O, in ticks */
 #define MAX_CYLINDERS  1000000        /* largest disk */
@@ -241,6 +248,7 @@ static void set_defaults(options_t *o)
     o->cylinders    = DEF_CYLINDERS;
     o->disk_pattern = DEF_DISK_PATTERN;
     o->disk_spread  = DEF_DISK_SPREAD;
+    o->lock_prob    = DEF_LOCK_PROB;
     o->seed         = DEF_SEED;
     o->output       = NULL;
 }
@@ -276,6 +284,7 @@ static void parse_options(int argc, char **argv, options_t *o)
         else if (!strcmp(a, "--cylinders"))    o->cylinders    = parse_int(a, need_value(argc, argv, &i), 1, MAX_CYLINDERS);
         else if (!strcmp(a, "--disk-pattern")) o->disk_pattern = parse_pattern(need_value(argc, argv, &i));
         else if (!strcmp(a, "--disk-spread"))  o->disk_spread  = parse_int(a, need_value(argc, argv, &i), 1, MAX_CYLINDERS);
+        else if (!strcmp(a, "--lock-prob"))    o->lock_prob    = parse_int(a, need_value(argc, argv, &i), 0, 100);
         else if (!strcmp(a, "--seed"))         o->seed         = parse_seed(need_value(argc, argv, &i));
         else if (!strcmp(a, "--output") || !strcmp(a, "-o")) o->output = need_value(argc, argv, &i);
         else die("unknown option '%s' (try --help)", a);
@@ -401,6 +410,8 @@ static void print_usage(void)
            "  --cylinders N     disk size, use the same value in ossim    (default %d)\n"
            "  --disk-pattern X  random | local | sequential               (default %s)\n"
            "  --disk-spread N   largest step of local/sequential requests (default %d)\n"
+           "Critical sections\n"
+           "  --lock-prob P     %% of CPU bursts inside a shared lock      (default %d)\n"
            "Output\n"
            "  --seed S          seed of the random generator              (default %d)\n"
            "  --output FILE     write to FILE instead of standard output (also -o)\n"
@@ -410,7 +421,7 @@ static void print_usage(void)
            DEF_IO_PROB, DEF_DISK_PROB, DEF_IO_MIN, DEF_IO_MAX,
            DEF_PAGES, MAX_PAGES, DEF_LOCALITY, DEF_WS_SIZE, DEF_PHASE,
            DEF_CYLINDERS, pattern_name(DEF_DISK_PATTERN), DEF_DISK_SPREAD,
-           DEF_SEED);
+           DEF_LOCK_PROB, DEF_SEED);
 }
 
 /**
@@ -452,6 +463,7 @@ static void rng_seed_all(streams_t *s, unsigned long long seed)
     s->io.state   = rng_next(&master);
     s->disk.state = rng_next(&master);
     s->mem.state  = rng_next(&master);
+    s->lock.state = rng_next(&master);
 }
 
 /**
@@ -485,7 +497,7 @@ static bool rng_chance(rng_t *r, int percent)
 }
 
 /**
- * @brief Writes the comment block at the top of the file.
+ * @brief Writes the comment block at the top of the file, and the semaphore.
  * @details The comment shows the exact command that writes this file again,
  *          with every option in a fixed order. The --output path is left out,
  *          so the content of the file does not depend on where it is saved.
@@ -500,12 +512,14 @@ static void write_header(generator_t *g)
     fprintf(g->out, "#   gen/wlgen --seed %llu --procs %d --arrival-gap %d --prio-max %d"
                     " --bursts %d --cpu-min %d --cpu-max %d --io-prob %d --disk-prob %d"
                     " --io-min %d --io-max %d --pages %d --locality %d --ws-size %d --phase %d"
-                    " --cylinders %d --disk-pattern %s --disk-spread %d\n",
+                    " --cylinders %d --disk-pattern %s --disk-spread %d --lock-prob %d\n",
             o->seed, o->procs, o->arrival_gap, o->prio_max,
             o->bursts, o->cpu_min, o->cpu_max, o->io_prob, o->disk_prob,
             o->io_min, o->io_max, o->pages, o->locality, o->ws_size, o->phase,
-            o->cylinders, pattern_name(o->disk_pattern), o->disk_spread);
+            o->cylinders, pattern_name(o->disk_pattern), o->disk_spread, o->lock_prob);
     fprintf(g->out, "# Run it with the same disk size: ./ossim <file> --cylinders %d\n\n", o->cylinders);
+    if (o->lock_prob > 0)
+        fprintf(g->out, "semaphore %s 1\n\n", LOCK_NAME);
 }
 
 /**
@@ -533,8 +547,11 @@ static void write_process(generator_t *g, int number, int arrival)
     fprintf(g->out, "process P%d arrive=%d prio=%d pages=%d\n", number, arrival, prio, o->pages);
     for (int burst = 1; burst <= o->bursts; burst++) {
         int length = rng_range(&g->rng.proc, o->cpu_min, o->cpu_max);  /* ticks of this burst */
+        bool locked = rng_chance(&g->rng.lock, o->lock_prob);           /* inside the lock? */
 
+        if (locked) fprintf(g->out, "    wait %s\n", LOCK_NAME);
         write_cpu_burst(g, &st, length);
+        if (locked) fprintf(g->out, "    signal %s\n", LOCK_NAME);
 
         if (burst == o->bursts) break;                     /* no gap after the last burst */
         if (!rng_chance(&g->rng.io, o->io_prob)) continue; /* this gap does not block */
