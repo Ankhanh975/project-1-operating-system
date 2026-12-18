@@ -6,6 +6,9 @@ int   nprocs = 0;
 
 pcb_t *proc_by_pid(int pid)
 {
+    /* O(1) fast-path for standard 1-based contiguous PIDs */
+    if (pid >= 1 && pid <= nprocs && procs[pid - 1].pid == pid)
+        return &procs[pid - 1];
     for (int i = 0; i < nprocs; i++)
         if (procs[i].pid == pid) return &procs[i];
     return NULL;

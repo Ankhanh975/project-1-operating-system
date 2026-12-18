@@ -206,12 +206,9 @@ static void deliver_events(void)
 }
 
 /* Is there a frame a page fault can use: a free one, or one to evict? */
-static int usable_frames(void)
+static inline int usable_frames(void)
 {
-    int c = 0;
-    for (int i = 0; i < nframes; i++)
-        if (!frames[i].used || !frames[i].loading) c++;
-    return c;
+    return mem_usable_frames();
 }
 
 /* Let processes waiting for a frame try again, one for each usable frame. */
