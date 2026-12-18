@@ -1,0 +1,18 @@
+# Own page-replacement case for Checkpoint 2, traced by hand before running
+# ossim (the frame tables are in CHECKPOINT2.md, Appendix A).
+# One process, 4 frames, a reference string of 16 references:
+#   1,2,3,4,5,2,6,2,3,1,4,5,3,6,3,1
+# Expected page faults with 4 frames: FIFO 14, LRU 12, Clock 13.
+#   - Reference 7 (page 6): Clock gives page 2 a second chance, because the
+#     hit at reference 6 set its reference bit, and evicts page 3 instead.
+#     FIFO evicts page 2 and faults on it again at reference 8.
+#   - Reference 14 (page 6): every bit is set, so the hand clears them all in
+#     one full turn and evicts page 3, which was used just before. LRU evicts
+#     page 1, the least recently used page, and so hits page 3 at
+#     reference 15, where Clock faults.
+# Used by tests/run.sh, for example:
+#   ./ossim workloads/paging_own.txt --frames 4 --replace clock --trace
+
+process P1 arrive=0 pages=7
+    cpu 16 refs=1,2,3,4,5,2,6,2,3,1,4,5,3,6,3,1
+end

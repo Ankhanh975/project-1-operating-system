@@ -123,6 +123,18 @@ check "Disk: SCAN moving down, head 53 -> 236" \
 check "Disk: C-LOOK moving up, head 53 -> 322" \
       "$BIN workloads/disk_textbook.txt --no-paging --head 53 --direction up --disk clook" "head_movement=322"
 
+# Own cases, computed by hand before running ossim. The traces are in the
+# workload files and in CHECKPOINT2.md, Appendix A.
+# paging_own.txt: 16 references, 4 frames. Expected faults FIFO 14, LRU 12,
+# Clock 13 (Clock gives a second chance at reference 7, and evicts a page
+# that was just used at reference 14).
+check "Paging (own case): FIFO, 4 frames -> 14 faults" \
+      "$BIN workloads/paging_own.txt --frames 4 --replace fifo" "page_faults=14"
+check "Paging (own case): LRU, 4 frames -> 12 faults" \
+      "$BIN workloads/paging_own.txt --frames 4 --replace lru" "page_faults=12"
+check "Paging (own case): Clock, 4 frames -> 13 faults" \
+      "$BIN workloads/paging_own.txt --frames 4 --replace clock" "page_faults=13"
+
 # --- RAID-0 striping theme -------------------------------------------------
 check "Two striped disks serve independent requests in parallel" \
       "$BIN workloads/striping_two_disks.txt --no-paging --cylinders 2 --disks 2 --seek-cost 0 --transfer-cost 3" \
