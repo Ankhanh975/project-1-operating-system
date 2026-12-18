@@ -1,0 +1,86 @@
+# ossim workload written by wlgen 1.0 (COMP2040 group project).
+# Write the same file again, from the ossim folder, with:
+#   gen/wlgen --seed 1 --procs 8 --arrival-gap 3 --prio-max 5 --bursts 4 --cpu-min 2 --cpu-max 10 --io-prob 100 --disk-prob 100 --io-min 2 --io-max 8 --pages 8 --locality 90 --ws-size 3 --phase 25 --cylinders 200 --disk-pattern local --disk-spread 10 --lock-prob 0
+# Run it with the same disk size: ./ossim <file> --cylinders 200
+
+process P1 arrive=0 prio=4 pages=8
+    cpu 8 refs=4,5,5,5,5,6,3,2
+    disk 48
+    cpu 9 refs=6,4,4,4,6,4,6,6,5
+    disk 63
+    cpu 4 refs=6,6,5,5
+    disk 58
+    cpu 10 refs=5,6,4,6,2,0,1,0,2,1
+end
+
+process P2 arrive=6 prio=5 pages=8
+    cpu 9 refs=3,5,4,5,4,5,5,3,4
+    disk 128
+    cpu 6 refs=6,5,5,5,5,5
+    disk 128
+    cpu 9 refs=2,4,3,4,4,3,4,5,4
+    disk 127
+    cpu 10 refs=4,1,1,0,1,1,2,0,3,0
+end
+
+process P3 arrive=8 prio=2 pages=8
+    cpu 4 refs=2,3,1,3
+    disk 117
+    cpu 4 refs=1,2,1,2
+    disk 105
+    cpu 8 refs=0,2,3,1,2,2,1,2
+    disk 105
+    cpu 5 refs=3,3,3,1,1
+end
+
+process P4 arrive=9 prio=5 pages=8
+    cpu 8 refs=5,4,5,3,4,4,5,3
+    disk 77
+    cpu 9 refs=4,4,2,3,5,3,3,7,5
+    disk 84
+    cpu 7 refs=5,5,3,3,0,6,4
+    disk 83
+    cpu 5 refs=4,4,4,4,4
+end
+
+process P5 arrive=14 prio=2 pages=8
+    cpu 2 refs=4,6
+    disk 79
+    cpu 6 refs=4,5,6,5,6,1
+    disk 72
+    cpu 2 refs=6,6
+    disk 73
+    cpu 7 refs=5,4,5,6,5,6,6
+end
+
+process P6 arrive=18 prio=1 pages=8
+    cpu 6 refs=2,3,3,1,1,3
+    disk 125
+    cpu 3 refs=3,1,2
+    disk 125
+    cpu 8 refs=1,1,1,3,2,2,1,1
+    disk 137
+    cpu 7 refs=2,3,3,1,1,2,3
+end
+
+process P7 arrive=21 prio=5 pages=8
+    cpu 5 refs=5,5,7,5,7
+    disk 114
+    cpu 2 refs=6,5
+    disk 104
+    cpu 7 refs=6,5,7,6,6,7,7
+    disk 103
+    cpu 8 refs=7,6,5,5,5,7,5,6
+end
+
+process P8 arrive=24 prio=1 pages=8
+    cpu 2 refs=1,3
+    disk 61
+    cpu 10 refs=2,3,2,1,2,3,1,2,2,1
+    disk 50
+    cpu 8 refs=1,3,3,2,1,0,1,3
+    disk 45
+    cpu 6 refs=3,2,2,2,2,0
+end
+
+# Summary: 8 processes, 32 cpu bursts (204 ticks), 0 io, 24 disk requests, 0 critical sections.

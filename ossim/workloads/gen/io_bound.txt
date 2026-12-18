@@ -1,0 +1,86 @@
+# ossim workload written by wlgen 1.0 (COMP2040 group project).
+# Write the same file again, from the ossim folder, with:
+#   gen/wlgen --seed 1 --procs 8 --arrival-gap 3 --prio-max 5 --bursts 4 --cpu-min 1 --cpu-max 4 --io-prob 100 --disk-prob 50 --io-min 2 --io-max 8 --pages 8 --locality 90 --ws-size 3 --phase 25 --cylinders 200 --disk-pattern random --disk-spread 10 --lock-prob 0
+# Run it with the same disk size: ./ossim <file> --cylinders 200
+
+process P1 arrive=0 prio=4 pages=8
+    cpu 3 refs=4,5,5
+    io 4
+    cpu 1 refs=5
+    io 4
+    cpu 2 refs=5,6
+    disk 54
+    cpu 2 refs=3,2
+end
+
+process P2 arrive=6 prio=5 pages=8
+    cpu 4 refs=4,0,6,5
+    disk 60
+    cpu 4 refs=4,4,6,4
+    io 3
+    cpu 4 refs=5,4,4,4
+    disk 78
+    cpu 1 refs=4
+end
+
+process P3 arrive=8 prio=2 pages=8
+    cpu 3 refs=3,1,3
+    io 6
+    cpu 1 refs=7
+    io 8
+    cpu 3 refs=2,2,3
+    disk 187
+    cpu 4 refs=4,3,1,1
+end
+
+process P4 arrive=9 prio=5 pages=8
+    cpu 3 refs=1,1,1
+    io 7
+    cpu 1 refs=1
+    io 2
+    cpu 1 refs=2
+    disk 122
+    cpu 2 refs=0,2
+end
+
+process P5 arrive=14 prio=2 pages=8
+    cpu 1 refs=6
+    disk 146
+    cpu 4 refs=6,6,6,6
+    io 5
+    cpu 4 refs=6,2,5,4
+    io 5
+    cpu 2 refs=5,5
+end
+
+process P6 arrive=18 prio=1 pages=8
+    cpu 4 refs=4,6,5,4
+    io 7
+    cpu 1 refs=0
+    io 7
+    cpu 1 refs=5
+    disk 172
+    cpu 1 refs=5
+end
+
+process P7 arrive=21 prio=5 pages=8
+    cpu 1 refs=5
+    io 7
+    cpu 2 refs=1,0
+    io 6
+    cpu 3 refs=1,2,1
+    disk 141
+    cpu 1 refs=1
+end
+
+process P8 arrive=24 prio=1 pages=8
+    cpu 2 refs=3,6
+    io 6
+    cpu 1 refs=4
+    io 2
+    cpu 3 refs=0,4,3
+    disk 107
+    cpu 2 refs=4,4
+end
+
+# Summary: 8 processes, 32 cpu bursts (72 ticks), 15 io, 9 disk requests, 0 critical sections.
