@@ -2,7 +2,7 @@
  * @file wlgen.c
  * @author Daniela Mendez Ramirez
  * @date 2026-12-18
- * @version 0.3
+ * @version 0.4
  * @brief Random workload generator for the ossim kernel simulator.
  * @details wlgen writes a workload file in the format that ossim reads (see
  *          include/workload.h). Each process is a list of CPU bursts. Between
@@ -12,8 +12,8 @@
  *
  *          The options control the number of processes, their arrivals and
  *          priorities, the number and length of the CPU bursts, the amount of
- *          I/O and the locality of the page references. "gen/wlgen --help"
- *          lists every option with its default.
+ *          I/O, the locality of the page references and the pattern of the disk
+ *          requests. "gen/wlgen --help" lists every option with its default.
  *
  *          Same seed, same file: wlgen has its own random number generator
  *          (SplitMix64) that uses only 64-bit integer arithmetic, so the same
@@ -52,6 +52,13 @@
 
 /* Structure Definitions */
 
+/* How the cylinders of the "disk C" requests of one process are chosen. */
+typedef enum disk_pattern {
+    DISK_RANDOM,        /* every request goes to any cylinder */
+    DISK_LOCAL,         /* requests stay close to a home cylinder of the process */
+    DISK_SEQUENTIAL     /* every request is a few cylinders after the previous one */
+} disk_pattern_t;
+
 /* Every command-line option, after parsing and checking. */
 typedef struct options {
     int procs;                    /* number of processes */
@@ -69,6 +76,8 @@ typedef struct options {
     int ws_size;                  /* pages in the working-set window */
     int phase;                    /* references before the window moves, 0 = never */
     int cylinders;                /* disk size, the same as ossim --cylinders */
+    disk_pattern_t disk_pattern;  /* random, local or sequential */
+    int disk_spread;              /* largest step of local and sequential requests */
     unsigned long long seed;      /* seed of the random generator */
     const char *output;           /* file to write, NULL = standard output */
 } options_t;
@@ -90,6 +99,7 @@ typedef struct streams {
 typedef struct proc_state {
     int ws_base;                  /* first page of the current working-set window */
     int refs_in_phase;            /* references made since the window last moved */
+    int anchor;                   /* home or last disk cylinder, -1 = none yet */
 } proc_state_t;
 
 /* Everything the generator needs while it writes one file. */
@@ -101,7 +111,7 @@ typedef struct generator {
 
 
 /* Constants */
-#define WLGEN_VERSION  "0.3"      /* printed in the first line of every file */
+#define WLGEN_VERSION  "0.4"      /* printed in the first line of every file */
 #define PHASE_NEVER    0          /* --phase 0: the working-set window never moves */
 
 /* Default value of every option, also shown by --help. */
@@ -120,6 +130,8 @@ typedef struct generator {
 #define DEF_WS_SIZE       3
 #define DEF_PHASE         25
 #define DEF_CYLINDERS     200
+#define DEF_DISK_PATTERN  DISK_RANDOM
+#define DEF_DISK_SPREAD   10
 #define DEF_SEED          1
 
 /* Largest values accepted, so that every file fits the limits of ossim. */
@@ -136,6 +148,7 @@ static void parse_options(int argc, char **argv, options_t *o);
 static const char *need_value(int argc, char **argv, int *i);
 static int  parse_int(const char *name, const char *text, int lo, int hi);
 static unsigned long long parse_seed(const char *text);
+static disk_pattern_t parse_pattern(const char *text);
 static void check_options(options_t *o);
 static void print_usage(void);
 static uint64_t rng_next(rng_t *r);
@@ -146,7 +159,9 @@ static void write_header(generator_t *g);
 static void write_process(generator_t *g, int number, int arrival);
 static void write_cpu_burst(generator_t *g, proc_state_t *st, int length);
 static int  next_page(generator_t *g, proc_state_t *st);
-static int  next_cylinder(generator_t *g);
+static int  next_cylinder(generator_t *g, proc_state_t *st);
+static const char *pattern_name(disk_pattern_t p);
+static int  clamp(int value, int lo, int hi);
 
 
 /* Main Function */
@@ -224,6 +239,8 @@ static void set_defaults(options_t *o)
     o->ws_size      = DEF_WS_SIZE;
     o->phase        = DEF_PHASE;
     o->cylinders    = DEF_CYLINDERS;
+    o->disk_pattern = DEF_DISK_PATTERN;
+    o->disk_spread  = DEF_DISK_SPREAD;
     o->seed         = DEF_SEED;
     o->output       = NULL;
 }
@@ -257,6 +274,8 @@ static void parse_options(int argc, char **argv, options_t *o)
         else if (!strcmp(a, "--ws-size"))      o->ws_size      = parse_int(a, need_value(argc, argv, &i), 1, MAX_PAGES);
         else if (!strcmp(a, "--phase"))        o->phase        = parse_int(a, need_value(argc, argv, &i), 0, MAX_LENGTH);
         else if (!strcmp(a, "--cylinders"))    o->cylinders    = parse_int(a, need_value(argc, argv, &i), 1, MAX_CYLINDERS);
+        else if (!strcmp(a, "--disk-pattern")) o->disk_pattern = parse_pattern(need_value(argc, argv, &i));
+        else if (!strcmp(a, "--disk-spread"))  o->disk_spread  = parse_int(a, need_value(argc, argv, &i), 1, MAX_CYLINDERS);
         else if (!strcmp(a, "--seed"))         o->seed         = parse_seed(need_value(argc, argv, &i));
         else if (!strcmp(a, "--output") || !strcmp(a, "-o")) o->output = need_value(argc, argv, &i);
         else die("unknown option '%s' (try --help)", a);
@@ -318,10 +337,25 @@ static unsigned long long parse_seed(const char *text)
 }
 
 /**
+ * @brief Converts the value of --disk-pattern to a disk_pattern_t.
+ * @param text "random", "local" or "sequential".
+ * @return The pattern.
+ */
+static disk_pattern_t parse_pattern(const char *text)
+{
+    if (!strcmp(text, "random"))     return DISK_RANDOM;
+    if (!strcmp(text, "local"))      return DISK_LOCAL;
+    if (!strcmp(text, "sequential")) return DISK_SEQUENTIAL;
+    die("--disk-pattern must be random, local or sequential, got '%s'", text);
+    return DISK_RANDOM;           /* not reached: die() stops the program */
+}
+
+/**
  * @brief Checks the rules that involve more than one option.
  * @details A minimum larger than its maximum is an error. A working-set
- *          window larger than the address space is reduced to the whole
- *          address space; the header of the file shows the value that was used.
+ *          window larger than the address space, or a disk step larger than
+ *          the disk, is reduced to the whole address space or the whole disk;
+ *          the header of the file shows the value that was used.
  * @param o Options to check and adjust.
  */
 static void check_options(options_t *o)
@@ -332,6 +366,8 @@ static void check_options(options_t *o)
         die("--io-min (%d) is larger than --io-max (%d)", o->io_min, o->io_max);
     if (o->ws_size > o->pages)
         o->ws_size = o->pages;
+    if (o->disk_spread > o->cylinders)
+        o->disk_spread = o->cylinders;
 }
 
 /**
@@ -363,6 +399,8 @@ static void print_usage(void)
            "  --phase N         references before the window moves, 0 = never (default %d)\n"
            "Disk requests\n"
            "  --cylinders N     disk size, use the same value in ossim    (default %d)\n"
+           "  --disk-pattern X  random | local | sequential               (default %s)\n"
+           "  --disk-spread N   largest step of local/sequential requests (default %d)\n"
            "Output\n"
            "  --seed S          seed of the random generator              (default %d)\n"
            "  --output FILE     write to FILE instead of standard output (also -o)\n"
@@ -371,7 +409,8 @@ static void print_usage(void)
            DEF_BURSTS, MAX_BURSTS, DEF_CPU_MIN, DEF_CPU_MAX, MAX_REFS,
            DEF_IO_PROB, DEF_DISK_PROB, DEF_IO_MIN, DEF_IO_MAX,
            DEF_PAGES, MAX_PAGES, DEF_LOCALITY, DEF_WS_SIZE, DEF_PHASE,
-           DEF_CYLINDERS, DEF_SEED);
+           DEF_CYLINDERS, pattern_name(DEF_DISK_PATTERN), DEF_DISK_SPREAD,
+           DEF_SEED);
 }
 
 /**
@@ -461,11 +500,11 @@ static void write_header(generator_t *g)
     fprintf(g->out, "#   gen/wlgen --seed %llu --procs %d --arrival-gap %d --prio-max %d"
                     " --bursts %d --cpu-min %d --cpu-max %d --io-prob %d --disk-prob %d"
                     " --io-min %d --io-max %d --pages %d --locality %d --ws-size %d --phase %d"
-                    " --cylinders %d\n",
+                    " --cylinders %d --disk-pattern %s --disk-spread %d\n",
             o->seed, o->procs, o->arrival_gap, o->prio_max,
             o->bursts, o->cpu_min, o->cpu_max, o->io_prob, o->disk_prob,
             o->io_min, o->io_max, o->pages, o->locality, o->ws_size, o->phase,
-            o->cylinders);
+            o->cylinders, pattern_name(o->disk_pattern), o->disk_spread);
     fprintf(g->out, "# Run it with the same disk size: ./ossim <file> --cylinders %d\n\n", o->cylinders);
 }
 
@@ -483,12 +522,13 @@ static void write_header(generator_t *g)
 static void write_process(generator_t *g, int number, int arrival)
 {
     const options_t *o = &g->opt;  /* shorter name */
-    proc_state_t st;              /* locality state of this process */
+    proc_state_t st;              /* locality and disk state of this process */
     int prio;                     /* priority of this process */
 
     prio = rng_range(&g->rng.proc, 1, o->prio_max);
     st.ws_base = rng_range(&g->rng.mem, 0, o->pages - o->ws_size);
     st.refs_in_phase = 0;
+    st.anchor = -1;
 
     fprintf(g->out, "process P%d arrive=%d prio=%d pages=%d\n", number, arrival, prio, o->pages);
     for (int burst = 1; burst <= o->bursts; burst++) {
@@ -499,7 +539,7 @@ static void write_process(generator_t *g, int number, int arrival)
         if (burst == o->bursts) break;                     /* no gap after the last burst */
         if (!rng_chance(&g->rng.io, o->io_prob)) continue; /* this gap does not block */
         if (rng_chance(&g->rng.io, o->disk_prob))
-            fprintf(g->out, "    disk %d\n", next_cylinder(g));
+            fprintf(g->out, "    disk %d\n", next_cylinder(g, &st));
         else
             fprintf(g->out, "    io %d\n", rng_range(&g->rng.io, o->io_min, o->io_max));
     }
@@ -552,12 +592,67 @@ static int next_page(generator_t *g, proc_state_t *st)
 }
 
 /**
- * @brief Chooses the cylinder of the next disk request.
- * @details Every cylinder of the disk has the same chance.
+ * @brief Chooses the cylinder of the next disk request of a process.
+ * @details random: any cylinder. local: the first request picks a home
+ *          cylinder for the process, and every request falls within
+ *          --disk-spread cylinders of it (like a process that works on one
+ *          file). sequential: the first request is random, and each next one
+ *          is 1..--disk-spread cylinders after the previous one, wrapping at
+ *          the end of the disk (like a file read in order).
  * @param g Generator.
+ * @param st State of the process.
  * @return A cylinder in 0..cylinders-1.
  */
-static int next_cylinder(generator_t *g)
+static int next_cylinder(generator_t *g, proc_state_t *st)
 {
-    return rng_range(&g->rng.disk, 0, g->opt.cylinders - 1);
+    const options_t *o = &g->opt;  /* shorter name */
+    rng_t *r = &g->rng.disk;      /* stream of the disk cylinders */
+    int last = o->cylinders - 1;  /* highest cylinder */
+    int cylinder;                 /* the result */
+
+    switch (o->disk_pattern) {
+    case DISK_LOCAL:
+        if (st->anchor < 0) st->anchor = rng_range(r, 0, last);
+        cylinder = clamp(st->anchor + rng_range(r, -o->disk_spread, o->disk_spread), 0, last);
+        break;
+    case DISK_SEQUENTIAL:
+        if (st->anchor < 0) cylinder = rng_range(r, 0, last);
+        else                cylinder = (st->anchor + rng_range(r, 1, o->disk_spread)) % o->cylinders;
+        st->anchor = cylinder;
+        break;
+    case DISK_RANDOM:
+    default:
+        cylinder = rng_range(r, 0, last);
+        break;
+    }
+    return cylinder;
+}
+
+/**
+ * @brief Returns the name of a disk pattern, as written on the command line.
+ * @param p The pattern.
+ * @return "random", "local" or "sequential".
+ */
+static const char *pattern_name(disk_pattern_t p)
+{
+    switch (p) {
+    case DISK_LOCAL:      return "local";
+    case DISK_SEQUENTIAL: return "sequential";
+    case DISK_RANDOM:
+    default:              return "random";
+    }
+}
+
+/**
+ * @brief Limits a value to the range lo..hi.
+ * @param value Value to limit.
+ * @param lo Smallest result.
+ * @param hi Largest result.
+ * @return lo if value < lo, hi if value > hi, otherwise value.
+ */
+static int clamp(int value, int lo, int hi)
+{
+    if (value < lo) return lo;
+    if (value > hi) return hi;
+    return value;
 }
