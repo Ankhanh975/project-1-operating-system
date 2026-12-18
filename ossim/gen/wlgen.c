@@ -2,7 +2,7 @@
  * @file wlgen.c
  * @author Daniela Mendez Ramirez
  * @date 2026-12-18
- * @version 0.5
+ * @version 1.0
  * @brief Random workload generator for the ossim kernel simulator.
  * @details wlgen writes a workload file in the format that ossim reads (see
  *          include/workload.h). Each process is a list of CPU bursts. Between
@@ -106,16 +106,26 @@ typedef struct proc_state {
     int anchor;                   /* home or last disk cylinder, -1 = none yet */
 } proc_state_t;
 
+/* Totals written in the last line of the file. */
+typedef struct summary {
+    int  cpu_bursts;              /* number of "cpu" operations */
+    long cpu_ticks;               /* sum of their lengths */
+    int  io_ops;                  /* number of "io" operations */
+    int  disk_ops;                /* number of "disk" operations */
+    int  critical_sections;       /* bursts between "wait lock" and "signal lock" */
+} summary_t;
+
 /* Everything the generator needs while it writes one file. */
 typedef struct generator {
     options_t opt;                /* the checked options */
     streams_t rng;                /* the random streams */
+    summary_t sum;                /* the totals so far */
     FILE     *out;                /* where the workload is written */
 } generator_t;
 
 
 /* Constants */
-#define WLGEN_VERSION  "0.5"      /* printed in the first line of every file */
+#define WLGEN_VERSION  "1.0"      /* printed in the first line of every file */
 #define LOCK_NAME      "lock"     /* name of the shared semaphore */
 #define PHASE_NEVER    0          /* --phase 0: the working-set window never moves */
 
@@ -167,6 +177,7 @@ static void write_process(generator_t *g, int number, int arrival);
 static void write_cpu_burst(generator_t *g, proc_state_t *st, int length);
 static int  next_page(generator_t *g, proc_state_t *st);
 static int  next_cylinder(generator_t *g, proc_state_t *st);
+static void write_summary(generator_t *g);
 static const char *pattern_name(disk_pattern_t p);
 static int  clamp(int value, int lo, int hi);
 
@@ -199,6 +210,7 @@ int main(int argc, char **argv)
         if (number < g.opt.procs)
             arrival += rng_range(&g.rng.proc, 0, 2 * g.opt.arrival_gap);
     }
+    write_summary(&g);
 
     /* A failed write (full disk, closed pipe) is an error, not a short file. */
     if (ferror(g.out)) die("error while writing the workload");
@@ -551,14 +563,20 @@ static void write_process(generator_t *g, int number, int arrival)
 
         if (locked) fprintf(g->out, "    wait %s\n", LOCK_NAME);
         write_cpu_burst(g, &st, length);
-        if (locked) fprintf(g->out, "    signal %s\n", LOCK_NAME);
+        if (locked) {
+            fprintf(g->out, "    signal %s\n", LOCK_NAME);
+            g->sum.critical_sections++;
+        }
 
         if (burst == o->bursts) break;                     /* no gap after the last burst */
         if (!rng_chance(&g->rng.io, o->io_prob)) continue; /* this gap does not block */
-        if (rng_chance(&g->rng.io, o->disk_prob))
+        if (rng_chance(&g->rng.io, o->disk_prob)) {
             fprintf(g->out, "    disk %d\n", next_cylinder(g, &st));
-        else
+            g->sum.disk_ops++;
+        } else {
             fprintf(g->out, "    io %d\n", rng_range(&g->rng.io, o->io_min, o->io_max));
+            g->sum.io_ops++;
+        }
     }
     fprintf(g->out, "end\n\n");
 }
@@ -577,6 +595,8 @@ static void write_cpu_burst(generator_t *g, proc_state_t *st, int length)
         fprintf(g->out, "%d", next_page(g, st));
     }
     fputc('\n', g->out);
+    g->sum.cpu_bursts++;
+    g->sum.cpu_ticks += length;
 }
 
 /**
@@ -643,6 +663,20 @@ static int next_cylinder(generator_t *g, proc_state_t *st)
         break;
     }
     return cylinder;
+}
+
+/**
+ * @brief Writes the last comment line, with the totals of the file.
+ * @param g Generator.
+ */
+static void write_summary(generator_t *g)
+{
+    const summary_t *s = &g->sum;  /* shorter name */
+
+    fprintf(g->out, "# Summary: %d processes, %d cpu bursts (%ld ticks), %d io,"
+                    " %d disk requests, %d critical sections.\n",
+            g->opt.procs, s->cpu_bursts, s->cpu_ticks, s->io_ops, s->disk_ops,
+            s->critical_sections);
 }
 
 /**
