@@ -19,6 +19,10 @@ build:
 test: $(BIN)
 	sh tests/run.sh
 
+bench: bench_mem.c
+	$(CC) $(CFLAGS) -D_POSIX_C_SOURCE=200809L -o bench_mem bench_mem.c
+	./bench_mem
+	
 clean:
 	rm -rf build $(BIN)
 
