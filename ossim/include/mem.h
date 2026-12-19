@@ -18,8 +18,7 @@
  * can be used and tries again (see kernel.c), so victim() is only called
  * when at least one frame has used && !loading.
  *
- * Policies: FIFO (O(1) queue), LRU (O(1) intrusive doubly linked list),
- * Clock (second chance with compact 1-byte flag array).
+ * A replacement policy is a replacer_t. Given: FIFO.
  */
 #ifndef OSSIM_MEM_H
 #define OSSIM_MEM_H
@@ -28,19 +27,13 @@
 
 typedef enum { MEM_HIT, MEM_FAULT } mem_result_t;
 
-/*
- * Fields ordered largest-to-smallest to eliminate internal alignment padding.
- * On 64-bit platforms (tick_t = 8B, int = 4B, bool = 1B):
- *   Original layout:  40 bytes (10 bytes padding)
- *   Optimized layout: 32 bytes (4 bytes trailing padding; 2 frames per 64B cache line)
- */
 typedef struct frame {
-    tick_t loaded_at;   /* when the page was installed (FIFO) */
-    tick_t last_used;   /* last time the page was referenced (LRU) */
-    int    pid;
-    int    page;
     bool   used;        /* holds a page, or a page is being loaded into it */
     bool   loading;     /* page-in not finished yet */
+    int    pid;
+    int    page;
+    tick_t loaded_at;   /* when the page was installed (FIFO) */
+    tick_t last_used;   /* last time the page was referenced (LRU) */
     bool   referenced;  /* reference bit (Clock) */
     bool   dirty;       /* not used yet (theme 5) */
 } frame_t;
@@ -55,8 +48,8 @@ typedef struct replacer {
     void (*on_install)(int frame);   /* a page has just been loaded */
 } replacer_t;
 
-extern frame_t     frames[MAX_FRAMES];
-extern int         nframes;
+extern frame_t   frames[MAX_FRAMES];
+extern int       nframes;
 extern replacer_t *replacer;
 
 void         mem_init(void);
@@ -65,7 +58,7 @@ mem_result_t mem_access(pcb_t *p, int page, int *frame_out);
 void         mem_install(int frame);
 void         mem_release(pcb_t *p);      /* frees all frames of p when it exits */
 int          mem_free_frames(void);
-int          mem_usable_frames(void);    /* O(1) count of free or evictable frames */
+int          mem_usable_frames(void);    /* free or finished-loading frames */
 
 /* Statistics */
 extern long mem_hits, mem_faults, mem_evictions;

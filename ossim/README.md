@@ -16,12 +16,18 @@ make test
 ./ossim workloads/striping_two_disks.txt --no-paging --cylinders 2 --disks 2 --seek-cost 0 --transfer-cost 3
 ```
 
-`make bench` runs the benchmark for a side-by-side comparison between just completing the TODO list and a more optimized version.
-
 `--trace` prints every change of state, `--gantt` the CPU timeline, and
 `--csv out.csv` the numbers of each process.
 
-## Current scope: Checkpoint 1 and disk striping
+Generate a deterministic workload with:
+
+```
+python3 generator/workload_generator.py --processes 4 --seed 2040 \
+  --burst-min 2 --burst-max 5 --io 2 --locality 0.8 \
+  --disk-pattern local --output workloads/generated.txt
+```
+
+## Current scope: Checkpoint 2 and disk striping
 
 Implemented checkpoint 1 features and the disk striping theme:
 
@@ -34,7 +40,7 @@ Implemented checkpoint 1 features and the disk striping theme:
 - RAID-0-style striping across `--disks N` disks (default `1`)
 - hand-computed workload tests and a short design note
 
-LRU and Clock replacement and workload generation remain checkpoint 2 work.
+LRU and Clock replacement and the workload generator are implemented.
 
 ## Project structure
 
@@ -51,6 +57,7 @@ LRU and Clock replacement and workload generation remain checkpoint 2 work.
 | `tests/run.sh` | regression and hand-computed checkpoint tests |
 | `workloads/` | deterministic test workloads |
 | `CHECKPOINT1.md` | implementation plan, invariants, and validation plan |
+| `CHECKPOINT2.md` | Checkpoint 2 memory, disk, generator, and theme note |
 
 Read `src/kernel.c` first because it owns the tick loop and calls the scheduler
 hooks. The workload format is in `include/workload.h`. Keep the existing
@@ -71,8 +78,3 @@ is a design reference for the multi-vdev concept, but this simulator uses a
 simpler static mapping rather than reproducing its allocator. No OpenZFS source
 code is copied into this simulator. Reference:
 [OpenZFS](https://github.com/openzfs/zfs).
-
-## Checkpoint 1 status
-
-The hand-computed scheduler comparison and regression results are documented
-in [`CHECKPOINT1.md`](CHECKPOINT1.md).

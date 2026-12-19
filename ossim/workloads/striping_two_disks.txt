@@ -1,0 +1,7 @@
+# One process per logical cylinder; logical 0 and 1 map to separate disks.
+process P1 arrive=0 pages=1
+    disk 0
+end
+process P2 arrive=0 pages=1
+    disk 1
+end

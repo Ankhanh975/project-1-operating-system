@@ -1,0 +1,8 @@
+# Clock hand-computed example:
+#   1,2,3,4,1,2,1,5
+# With 3 frames and hand starting at frame 0:
+#   1,2,3 fault; 4 evicts 1; 1 evicts 2; 2 evicts 3; 1 hits;
+#   5 evicts 4. Total: 7 faults.
+process P1 arrive=0 pages=6
+    cpu 8 refs=1,2,3,4,1,2,1,5
+end

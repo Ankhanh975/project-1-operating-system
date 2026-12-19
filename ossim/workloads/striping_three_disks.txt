@@ -1,0 +1,10 @@
+# Logical cylinders 0, 1, 2 map to three independent disks.
+process P1 arrive=0 pages=1
+    disk 0
+end
+process P2 arrive=0 pages=1
+    disk 1
+end
+process P3 arrive=0 pages=1
+    disk 2
+end
