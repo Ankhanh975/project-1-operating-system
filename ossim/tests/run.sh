@@ -8,7 +8,7 @@ BIN=./ossim
 fail=0; pass=0; skip=0
 
 check() {   # check <description> <command> <expected-word>
-    out=$($2 2>&1) || true
+    out=$(sh -c "$2" 2>&1) || true
     if echo "$out" | grep -q "not implemented yet"; then
         echo "SKIP  $1"; skip=$((skip + 1))
     elif echo "$out" | grep -qw -- "$3"; then
@@ -19,7 +19,7 @@ check() {   # check <description> <command> <expected-word>
 }
 
 check_contains() {   # check_contains <description> <command> <expected-text>
-    out=$($2 2>&1) || true
+    out=$(sh -c "$2" 2>&1) || true
     if echo "$out" | grep -q "not implemented yet"; then
         echo "SKIP  $1"; skip=$((skip + 1))
     elif echo "$out" | grep -Fq -- "$3"; then
@@ -124,13 +124,25 @@ check "Disk: SCAN moving down, head 53 -> 236" \
 check "Disk: C-LOOK moving up, head 53 -> 322" \
       "$BIN workloads/disk_textbook.txt --no-paging --head 53 --direction up --disk clook" "head_movement=322"
 
+check "Generator creates the requested number of processes" \
+      "python3 generator/workload_generator.py --processes 3 --seed 2040 --burst-min 2 --burst-max 2 --io 0 --operations 1 --arrival-max 0 --disk-pattern striped | grep -c '^process '" "3"
+
 # --- RAID-0 striping theme -------------------------------------------------
+check "Two-disk striping splits the textbook FCFS queue: total move 251" \
+      "$BIN workloads/disk_textbook.txt --no-paging --head 53 --disks 2 --disk fcfs" \
+      "head_movement=251"
+check_contains "Two-disk striping: even cylinders on disk 0 move 125" \
+      "$BIN workloads/disk_textbook.txt --no-paging --head 53 --disks 2 --disk fcfs" \
+      "disk0_requests=4 disk0_movement=125 disk0_head=62"
+check_contains "Two-disk striping: odd cylinders on disk 1 move 126" \
+      "$BIN workloads/disk_textbook.txt --no-paging --head 53 --disks 2 --disk fcfs" \
+      "disk1_requests=4 disk1_movement=126 disk1_head=33"
 check "Two striped disks serve independent requests in parallel" \
       "$BIN workloads/striping_two_disks.txt --no-paging --cylinders 2 --disks 2 --seek-cost 0 --transfer-cost 3" \
-      "ticks=5 finished=2/2"
+      "ticks=4 finished=2/2"
 check "Three-way striping maps requests to three independent disks" \
       "$BIN workloads/striping_three_disks.txt --no-paging --cylinders 3 --disks 3 --seek-cost 0 --transfer-cost 3" \
-      "ticks=6 finished=3/3"
+      "ticks=4 finished=3/3"
 check "One disk keeps the same requests serialized by default" \
       "$BIN workloads/striping_two_disks.txt --no-paging --cylinders 2 --seek-cost 0 --transfer-cost 3" \
       "ticks=7 finished=2/2"
