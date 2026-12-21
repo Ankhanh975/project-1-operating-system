@@ -1,0 +1,4 @@
+# Files created by the operating system, never part of the project.
+.DS_Store
+Thumbs.db
+desktop.ini

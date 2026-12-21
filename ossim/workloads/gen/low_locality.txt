@@ -1,0 +1,74 @@
+# ossim workload written by wlgen 1.0 (COMP2040 group project).
+# Write the same file again, from the ossim folder, with:
+#   gen/wlgen --seed 1 --procs 8 --arrival-gap 3 --prio-max 5 --bursts 4 --cpu-min 2 --cpu-max 10 --io-prob 50 --disk-prob 50 --io-min 2 --io-max 8 --pages 16 --locality 40 --ws-size 4 --phase 25 --cylinders 200 --disk-pattern random --disk-spread 10 --lock-prob 0
+# Run it with the same disk size: ./ossim <file> --cylinders 200
+
+process P1 arrive=0 prio=4 pages=16
+    cpu 8 refs=1,15,11,13,14,2,11,10
+    cpu 9 refs=5,8,2,9,7,9,7,1,6
+    io 4
+    cpu 4 refs=15,6,7,7
+    disk 54
+    cpu 10 refs=11,9,6,7,10,7,12,10,10,10
+end
+
+process P2 arrive=6 prio=5 pages=16
+    cpu 9 refs=8,15,11,7,0,3,11,3,14
+    cpu 6 refs=6,12,7,5,0,6
+    disk 60
+    cpu 9 refs=2,1,5,13,5,3,14,6,5
+    cpu 10 refs=5,7,8,9,9,9,7,12,11,10
+end
+
+process P3 arrive=8 prio=2 pages=16
+    cpu 4 refs=2,4,10,5
+    io 8
+    cpu 4 refs=12,8,1,9
+    io 7
+    cpu 8 refs=8,13,4,2,4,3,14,4
+    cpu 5 refs=0,9,6,13,2
+end
+
+process P4 arrive=9 prio=5 pages=16
+    cpu 8 refs=5,12,8,9,6,1,13,14
+    disk 78
+    cpu 9 refs=6,11,2,15,11,14,1,15,9
+    io 5
+    cpu 7 refs=10,2,14,12,8,6,3
+    cpu 5 refs=1,0,7,2,10
+end
+
+process P5 arrive=14 prio=2 pages=16
+    cpu 2 refs=11,10
+    io 7
+    cpu 6 refs=14,5,1,4,7,9
+    cpu 2 refs=5,7
+    disk 187
+    cpu 7 refs=5,4,4,14,5,5,7
+end
+
+process P6 arrive=18 prio=1 pages=16
+    cpu 6 refs=10,14,11,14,12,11
+    cpu 3 refs=11,11,10
+    cpu 8 refs=13,8,12,4,7,12,15,14
+    cpu 7 refs=7,12,13,4,10,11,14
+end
+
+process P7 arrive=21 prio=5 pages=16
+    cpu 5 refs=8,5,6,8,5
+    cpu 2 refs=3,7
+    io 6
+    cpu 7 refs=13,5,7,4,6,4,8
+    cpu 8 refs=15,9,0,12,3,15,6,8
+end
+
+process P8 arrive=24 prio=1 pages=16
+    cpu 2 refs=13,3
+    disk 122
+    cpu 10 refs=7,12,1,12,3,12,10,15,1,4
+    disk 146
+    cpu 8 refs=6,12,12,12,10,8,5,7
+    cpu 6 refs=11,15,9,11,10,11
+end
+
+# Summary: 8 processes, 32 cpu bursts (204 ticks), 6 io, 6 disk requests, 0 critical sections.
