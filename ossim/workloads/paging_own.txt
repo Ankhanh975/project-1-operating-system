@@ -1,18 +1,40 @@
 # Own page-replacement case for Checkpoint 2, traced by hand before running
-# ossim (the frame tables are in CHECKPOINT2.md, Appendix A).
+# ossim.
 # One process, 4 frames, a reference string of 16 references:
-#   1,2,3,4,5,2,6,2,3,1,4,5,3,6,3,1
-# Expected page faults with 4 frames: FIFO 14, LRU 12, Clock 13.
-#   - Reference 7 (page 6): Clock gives page 2 a second chance, because the
-#     hit at reference 6 set its reference bit, and evicts page 3 instead.
-#     FIFO evicts page 2 and faults on it again at reference 8.
-#   - Reference 14 (page 6): every bit is set, so the hand clears them all in
-#     one full turn and evicts page 3, which was used just before. LRU evicts
-#     page 1, the least recently used page, and so hits page 3 at
-#     reference 15, where Clock faults.
+#   0,1,2,3,0,5,2,5,4,0,2,3,0,1,4,0
+# Expected page faults with 4 frames: FIFO 12, LRU 9, Clock 10.
+#   - Reference 6 (page 5): all four reference bits are set, so Clock's hand
+#     clears them in one full turn and evicts page 0, which was just hit at
+#     reference 5. LRU evicts page 1 (the least recently used) and keeps
+#     page 0, so LRU hits at reference 10 where Clock faults.
+#   - Reference 10 (page 0): Clock gives page 2 a second chance because the
+#     hit at reference 7 set its reference bit, and evicts page 3 instead.
+#     FIFO evicts page 2 (oldest loaded) and faults on it again at reference 11.
+#
+# Hand trace (4 frames; '*' = ref bit 1, h = next hand index):
+# Ref  Pg   FIFO (oldest->newest)      LRU (page:last_used)            Clock (frames, next h)
+#   1   0   FAULT [0]                  FAULT [0:1]                     FAULT [0*, -, -, -], h=0
+#   2   1   FAULT [0, 1]               FAULT [0:1, 1:2]                FAULT [0*, 1*, -, -], h=0
+#   3   2   FAULT [0, 1, 2]            FAULT [0:1, 1:2, 2:3]           FAULT [0*, 1*, 2*, -], h=0
+#   4   3   FAULT [0, 1, 2, 3]         FAULT [0:1, 1:2, 2:3, 3:4]      FAULT [0*, 1*, 2*, 3*], h=0
+#   5   0   HIT   [0, 1, 2, 3]         HIT   [0:5, 1:2, 2:3, 3:4]      HIT   [0*, 1*, 2*, 3*], h=0
+#   6   5   FAULT ev=0 [1, 2, 3, 5]    FAULT ev=1 [0:5, 5:6, 2:3, 3:4] FAULT ev=0 [5*, 1, 2, 3], h=1
+#   7   2   HIT   [1, 2, 3, 5]         HIT   [0:5, 5:6, 2:7, 3:4]      HIT   [5*, 1, 2*, 3], h=1
+#   8   5   HIT   [1, 2, 3, 5]         HIT   [0:5, 5:8, 2:7, 3:4]      HIT   [5*, 1, 2*, 3], h=1
+#   9   4   FAULT ev=1 [2, 3, 5, 4]    FAULT ev=3 [0:5, 5:8, 2:7, 4:9] FAULT ev=1 [5*, 4*, 2*, 3], h=2
+#  10   0   FAULT ev=2 [3, 5, 4, 0]    HIT   [0:10, 5:8, 2:7, 4:9]     FAULT ev=3 [5*, 4*, 2, 0*], h=0
+#  11   2   FAULT ev=3 [5, 4, 0, 2]    HIT   [0:10, 5:8, 2:11, 4:9]    HIT   [5*, 4*, 2*, 0*], h=0
+#  12   3   FAULT ev=5 [4, 0, 2, 3]    FAULT ev=5 [0:10, 3:12, 2:11, 4:9] FAULT ev=5 [3*, 4, 2, 0], h=1
+#  13   0   HIT   [4, 0, 2, 3]         HIT   [0:13, 3:12, 2:11, 4:9]   HIT   [3*, 4, 2, 0*], h=1
+#  14   1   FAULT ev=4 [0, 2, 3, 1]    FAULT ev=4 [0:13, 3:12, 2:11, 1:14] FAULT ev=4 [3*, 1*, 2, 0*], h=2
+#  15   4   FAULT ev=0 [2, 3, 1, 4]    FAULT ev=2 [0:13, 3:12, 4:15, 1:14] FAULT ev=2 [3*, 1*, 4*, 0*], h=3
+#  16   0   FAULT ev=2 [3, 1, 4, 0]    HIT   [0:16, 3:12, 4:15, 1:14]  HIT   [3*, 1*, 4*, 0*], h=3
+#
+# Totals: FIFO = 12 faults (8 evictions), LRU = 9 faults (5 evictions), Clock = 10 faults (6 evictions).
+#
 # Used by tests/run.sh, for example:
 #   ./ossim workloads/paging_own.txt --frames 4 --replace clock --trace
 
-process P1 arrive=0 pages=7
-    cpu 16 refs=1,2,3,4,5,2,6,2,3,1,4,5,3,6,3,1
+process P1 arrive=0 pages=6
+    cpu 16 refs=0,1,2,3,0,5,2,5,4,0,2,3,0,1,4,0
 end

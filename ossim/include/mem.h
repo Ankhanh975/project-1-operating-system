@@ -38,7 +38,7 @@ typedef struct frame {
     tick_t loaded_at;   /* when the page was installed (FIFO) */
     tick_t last_used;   /* last time the page was referenced (LRU) */
     int    pid;
-    int    page;
+    int    page;        /* aligned variables for better cache locallity*/
     bool   used;        /* holds a page, or a page is being loaded into it */
     bool   loading;     /* page-in not finished yet */
     bool   referenced;  /* reference bit (Clock) */

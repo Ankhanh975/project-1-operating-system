@@ -114,9 +114,16 @@ done
 # --- checkpoint 2 ----------------------------------------------------------
 check "Paging: LRU, 3 frames -> 12 faults (textbook Sec. 10.4.4)" \
       "$BIN workloads/paging_p1.txt --frames 3 --replace lru" "page_faults=12"
-# TODO: a Clock case you computed by hand (the textbook has none, make one).
 check "Paging: Clock, 3 frames -> 14 faults" \
       "$BIN workloads/paging_p1.txt --frames 3 --replace clock" "page_faults=14"
+# TODO: a Clock case you computed by hand (the textbook has none, make one).
+# Traces are inside paging_own.txt file
+check "Paging (own): FIFO, 4 frames -> 12 faults" \
+      "$BIN workloads/paging_own.txt --frames 4 --replace fifo" "page_faults=12"
+check "Paging (own): LRU, 4 frames -> 9 faults" \
+      "$BIN workloads/paging_own.txt --frames 4 --replace lru" "page_faults=9"
+check "Paging (own): Clock, 4 frames -> 10 faults" \
+      "$BIN workloads/paging_own.txt --frames 4 --replace clock" "page_faults=10"
 
 check "Disk: SSTF, head 53 -> 236" \
       "$BIN workloads/disk_textbook.txt --no-paging --head 53 --disk sstf" "head_movement=236"
@@ -125,17 +132,7 @@ check "Disk: SCAN moving down, head 53 -> 236" \
 check "Disk: C-LOOK moving up, head 53 -> 322" \
       "$BIN workloads/disk_textbook.txt --no-paging --head 53 --direction up --disk clook" "head_movement=322"
 
-# Own cases, computed by hand before running ossim. The traces are in the
-# workload files and in CHECKPOINT2.md, Appendix A.
-# paging_own.txt: 16 references, 4 frames. Expected faults FIFO 14, LRU 12,
-# Clock 13 (Clock gives a second chance at reference 7, and evicts a page
-# that was just used at reference 14).
-check "Paging (own case): FIFO, 4 frames -> 14 faults" \
-      "$BIN workloads/paging_own.txt --frames 4 --replace fifo" "page_faults=14"
-check "Paging (own case): LRU, 4 frames -> 12 faults" \
-      "$BIN workloads/paging_own.txt --frames 4 --replace lru" "page_faults=12"
-check "Paging (own case): Clock, 4 frames -> 13 faults" \
-      "$BIN workloads/paging_own.txt --frames 4 --replace clock" "page_faults=13"
+
 # disk_busy.txt: C and D arrive while the disk serves the first request.
 # Head 50 moving up; the expected movement and average wait of each policy:
 check "Disk (own case, busy disk): FCFS -> 220 cylinders, wait 8.25" \
