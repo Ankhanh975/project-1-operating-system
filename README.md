@@ -25,6 +25,7 @@ make
 make test
 ./ossim --help
 ```
+`make bench` runs the benchmark for a side-by-side comparison between just completing the TODO list and a more optimized version.
 
 The simulator needs `make` and `gcc` or `clang` on Linux, macOS or WSL.
 

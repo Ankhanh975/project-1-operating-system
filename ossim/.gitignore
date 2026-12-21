@@ -3,3 +3,4 @@ ossim
 gen/wlgen
 *.o
 *.csv
+bench_mem
