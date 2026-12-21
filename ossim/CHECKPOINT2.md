@@ -36,14 +36,6 @@ Validation uses `disk_textbook.txt` from head 53:
 - SCAN, down: 236
 - C-LOOK, up: 322
 
-The Theme 6 hand check uses the same textbook queue with `--disks 2` and
-`--head 53`. With `disk = cylinder % 2` and `local = cylinder / 2`, the
-FCFS queues are `[49, 61, 7, 62]` on disk 0 and `[91, 18, 32, 33]` on disk 1.
-Their movements are 125 and 126 cylinders respectively, for a total of 251.
-The separate two- and three-disk workloads check that independent requests
-complete in parallel: a three-tick transfer submitted at tick 0 reports
-`ticks=4` when all requests are complete.
-
 ## Workload generator
 
 `generator/workload_generator.py` produces deterministic text workloads. Its
@@ -63,8 +55,3 @@ compare `avg_fault_service`, and compare disk schedulers after the request
 stream is split by the stripe mapping. `striping_two_disks.txt`,
 `striping_three_disks.txt`, and the matching tests provide a deterministic
 parallelism check.
-
-## Progress-report contribution record
-
-Add the group members' names and their actual contributions here before
-submission; this cannot be inferred reliably from the source tree.
