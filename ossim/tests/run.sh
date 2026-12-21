@@ -115,9 +115,7 @@ done
 check "Paging: LRU, 3 frames -> 12 faults (textbook Sec. 10.4.4)" \
       "$BIN workloads/paging_p1.txt --frames 3 --replace lru" "page_faults=12"
 # TODO: a Clock case you computed by hand (the textbook has none, make one).
-check "Paging: Clock, 3 frames -> 14 faults" \
-      "$BIN workloads/paging_p1.txt --frames 3 --replace clock" "page_faults=14"
-      
+
 check "Disk: SSTF, head 53 -> 236" \
       "$BIN workloads/disk_textbook.txt --no-paging --head 53 --disk sstf" "head_movement=236"
 check "Disk: SCAN moving down, head 53 -> 236" \

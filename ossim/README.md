@@ -16,8 +16,6 @@ make test
 ./ossim workloads/striping_two_disks.txt --no-paging --cylinders 2 --disks 2 --seek-cost 0 --transfer-cost 3
 ```
 
-`make bench` runs the benchmark for a side-by-side comparison between just completing the TODO list and a more optimized version.
-
 `--trace` prints every change of state, `--gantt` the CPU timeline, and
 `--csv out.csv` the numbers of each process.
 
